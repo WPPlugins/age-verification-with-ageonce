@@ -1,0 +1,450 @@
+<?php
+defined( 'ABSPATH' ) || exit;
+
+class AgeOnce_API {
+
+	/** @var string|null Whitelist key for ?ageonce_err= when WooCommerce notices are unavailable. */
+	private $pending_front_error_code = null;
+
+	/** @var bool Avoid printing the OAuth error banner twice (wp_body_open + wp_footer fallback). */
+	private static $front_oauth_error_shown = false;
+	private static $front_error_cleanup_script_added = false;
+	private static $front_error_banner_style_added = false;
+
+	public function __construct() {
+		add_action( 'init', array( $this, 'maybe_handle_native_callback' ), 5 );
+		add_action( 'wp_body_open', array( $this, 'output_front_error_banner' ), 5 );
+		add_action( 'wp_footer', array( $this, 'output_front_error_banner' ), 1 );
+		if ( class_exists( 'WooCommerce' ) ) {
+			add_action( 'woocommerce_api_ageonce_callback', array( $this, 'handle_callback' ) );
+		}
+	}
+
+	/**
+	 * Redirect URI for OAuth. Works with or without WooCommerce.
+	 *
+	 * @return string
+	 */
+	public static function get_redirect_uri() {
+		return add_query_arg( AGEONCE_CALLBACK_PARAM, '1', home_url( '/' ) );
+	}
+
+	/**
+	 * Encode OAuth state for authorize URL. Uses base64url so '+' is never sent (PHP would turn '+' into space in query strings).
+	 *
+	 * @param array $data e.g. nonce, ret.
+	 * @return string
+	 */
+	public static function build_oauth_state( array $data ) {
+		$json = wp_json_encode( $data );
+		if ( ! is_string( $json ) ) {
+			return '';
+		}
+		$b64 = base64_encode( $json );
+		return rtrim( strtr( $b64, '+/', '-_' ), '=' );
+	}
+
+	/**
+	 * Decode OAuth state from callback. Supports base64url (current) and standard base64 (legacy in-flight links).
+	 *
+	 * @param string $raw Trimmed state from the request (slashes already stripped by WordPress).
+	 * @return array|null
+	 */
+	public static function parse_oauth_state( $raw ) {
+		$raw = trim( (string) $raw );
+		if ( $raw === '' ) {
+			return null;
+		}
+		$raw = str_replace( ' ', '+', $raw );
+
+		$std = strtr( $raw, '-_', '+/' );
+		$pad = strlen( $std ) % 4;
+		if ( $pad > 0 ) {
+			$std .= str_repeat( '=', 4 - $pad );
+		}
+		$out = self::oauth_state_base64_json_decode( $std );
+		return is_array( $out ) ? $out : null;
+	}
+
+	/**
+	 * @param string $b64 Standard base64 string.
+	 * @return array|null
+	 */
+	private static function oauth_state_base64_json_decode( $b64 ) {
+		$bin = base64_decode( $b64, true );
+		if ( $bin === false || $bin === '' ) {
+			return null;
+		}
+		$data = json_decode( $bin, true );
+		return is_array( $data ) ? $data : null;
+	}
+
+	/**
+	 * Validate OAuth `state` query value (base64 / base64url). Rejects anything outside an allowed charset and length.
+	 *
+	 * @param string $raw Unslashed raw value from the request.
+	 * @return string Safe string or empty if invalid.
+	 */
+	public static function sanitize_oauth_state_query_value( $raw ) {
+		$raw = str_replace( ' ', '+', trim( (string) $raw ) );
+		if ( $raw === '' ) {
+			return '';
+		}
+		if ( strlen( $raw ) > 2048 ) {
+			return '';
+		}
+		if ( ! preg_match( '/^[A-Za-z0-9+\/=_-]+$/', $raw ) ) {
+			return '';
+		}
+		return $raw;
+	}
+
+	/**
+	 * Check whether WooCommerce verification flag is still valid.
+	 * Matches non-WooCommerce behavior: 24-hour validity window.
+	 *
+	 * @param bool $clear_expired Whether to clear stale WC session values.
+	 * @return bool
+	 */
+	public static function is_wc_verification_valid( $clear_expired = true ) {
+		if ( ! function_exists( 'WC' ) || ! WC()->session ) {
+			return false;
+		}
+
+		if ( ! WC()->session->get( 'ageonce_verified' ) ) {
+			return false;
+		}
+
+		$raw_timestamp = WC()->session->get( 'ageonce_timestamp' );
+		if ( empty( $raw_timestamp ) ) {
+			if ( $clear_expired ) {
+				WC()->session->set( 'ageonce_verified', false );
+				WC()->session->set( 'ageonce_transaction_id', null );
+			}
+			return false;
+		}
+
+		$timestamp = is_numeric( $raw_timestamp ) ? (int) $raw_timestamp : strtotime( (string) $raw_timestamp );
+		if ( ! $timestamp ) {
+			if ( $clear_expired ) {
+				WC()->session->set( 'ageonce_verified', false );
+				WC()->session->set( 'ageonce_transaction_id', null );
+				WC()->session->set( 'ageonce_timestamp', null );
+			}
+			return false;
+		}
+
+		$is_valid = ( time() - $timestamp ) <= DAY_IN_SECONDS;
+		if ( ! $is_valid && $clear_expired ) {
+			WC()->session->set( 'ageonce_verified', false );
+			WC()->session->set( 'ageonce_transaction_id', null );
+			WC()->session->set( 'ageonce_timestamp', null );
+		}
+
+		return $is_valid;
+	}
+
+	/**
+	 * Handle callback when URL contains ageonce_callback=1 (works without WooCommerce).
+	 */
+	public function maybe_handle_native_callback() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public OAuth 2.0 redirect; not an admin form submission.
+		if ( ! isset( $_GET[ AGEONCE_CALLBACK_PARAM ] ) ) {
+			return;
+		}
+		$this->handle_callback();
+		exit;
+	}
+
+	public function handle_callback() {
+		$this->log( 'Callback received' );
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- OAuth 2.0 authorization callback (GET). CSRF mitigated via `state` + wp_verify_nonce below.
+		$code = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Opaque OAuth state; validated in sanitize_oauth_state_query_value().
+		$state_for_token = self::sanitize_oauth_state_query_value( isset( $_GET['state'] ) ? wp_unslash( $_GET['state'] ) : '' );
+
+		$default_redirect = ( function_exists( 'wc_get_checkout_url' ) ) ? wc_get_checkout_url() : home_url( '/' );
+		$redirect_to      = $default_redirect;
+
+		if ( isset( $_GET['error'] ) ) {
+			$this->log( 'OAuth Error: ' . sanitize_text_field( wp_unslash( $_GET['error'] ) ) );
+			$this->add_notice( __( 'Verification denied by user.', 'age-verification-with-ageonce' ), 'error', 'denied' );
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+			$this->redirect_after_notice( $redirect_to );
+		}
+
+		if ( empty( $code ) ) {
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+			wp_safe_redirect( home_url() );
+			exit;
+		}
+
+		$state_data = self::parse_oauth_state( $state_for_token );
+
+		if ( ! is_array( $state_data ) || empty( $state_data['nonce'] ) ) {
+			$this->log( 'OAuth callback: missing or invalid state' );
+			$this->add_notice( __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ), 'error', 'csrf' );
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+			$this->redirect_after_notice( $default_redirect );
+		}
+
+		$state_nonce = sanitize_text_field( (string) $state_data['nonce'] );
+		if ( ! wp_verify_nonce( $state_nonce, 'ageonce_auth' ) ) {
+			$this->log( 'OAuth callback: state nonce verification failed' );
+			$this->add_notice( __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ), 'error', 'csrf' );
+			// phpcs:enable WordPress.Security.NonceVerification.Recommended
+			$this->redirect_after_notice( $default_redirect );
+		}
+
+		if ( ! empty( $state_data['ret'] ) ) {
+			$redirect_to = wp_validate_redirect( esc_url_raw( (string) $state_data['ret'] ), $default_redirect );
+			$this->log( 'Redirect URL: ' . $redirect_to );
+		}
+
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$this->verify_with_server( $code, $redirect_to, $state_for_token );
+	}
+
+	/**
+	 * Show notice: WooCommerce when available; without WC, only errors use a one-time front-end query arg.
+	 *
+	 * @param string $message        Translated message (WooCommerce path).
+	 * @param string $type           error|success — non-WC front flash only for error.
+	 * @param string $error_code     Whitelist key for ?ageonce_err= when WC is unavailable.
+	 */
+	private function add_notice( $message, $type = 'error', $error_code = '' ) {
+		if ( function_exists( 'wc_add_notice' ) ) {
+			wc_add_notice( $message, $type );
+			return;
+		}
+		if ( $type === 'error' && $error_code !== '' && $this->is_front_error_code_allowed( $error_code ) ) {
+			$this->pending_front_error_code = $error_code;
+		}
+	}
+
+	/**
+	 * @param string $code Raw slug from internal callers only.
+	 */
+	private function is_front_error_code_allowed( $code ) {
+		return in_array( $code, array( 'denied', 'csrf', 'connect', 'session', 'config', 'api', 'unknown' ), true );
+	}
+
+	/**
+	 * Redirect; append ageonce_err for pending error when WooCommerce is not used.
+	 *
+	 * @param string $url Destination URL.
+	 */
+	private function redirect_after_notice( $url ) {
+		if ( ! function_exists( 'wc_add_notice' ) && $this->pending_front_error_code !== null ) {
+			$code = sanitize_key( $this->pending_front_error_code );
+			$this->pending_front_error_code = null;
+			if ( $this->is_front_error_code_allowed( $code ) ) {
+				$url = add_query_arg( 'ageonce_err', $code, $url );
+			}
+		} else {
+			$this->pending_front_error_code = null;
+		}
+		wp_safe_redirect( $url );
+		exit;
+	}
+
+	/**
+	 * Front-end banner for OAuth errors when wc_add_notice is not available.
+	 */
+	public function output_front_error_banner() {
+		if ( self::$front_oauth_error_shown || is_admin() ) {
+			return;
+		}
+
+		if ( ! isset( $_GET['ageonce_err'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only ?ageonce_err from OAuth redirect; not an admin form.
+			return;
+		}
+
+		$code = sanitize_key( wp_unslash( $_GET['ageonce_err'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public flash param; sanitize_key + whitelist.
+		if ( ! $this->is_front_error_code_allowed( $code ) ) {
+			return;
+		}
+
+		self::$front_oauth_error_shown = true;
+
+		$messages = array(
+			'denied'  => __( 'Verification denied by user.', 'age-verification-with-ageonce' ),
+			'csrf'    => __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ),
+			'connect' => __( 'Unable to connect to verification server. Please try again later.', 'age-verification-with-ageonce' ),
+			'session' => __( 'Session expired. Please click "Verify Age" again.', 'age-verification-with-ageonce' ),
+			'config'  => __( 'Plugin configuration error (Client ID/Secret). Contact admin.', 'age-verification-with-ageonce' ),
+			'api'     => __( 'Verification failed.', 'age-verification-with-ageonce' ),
+			'unknown' => __( 'Unexpected error. Please try again.', 'age-verification-with-ageonce' ),
+		);
+
+		$text = isset( $messages[ $code ] ) ? $messages[ $code ] : $messages['unknown'];
+		$this->enqueue_front_error_banner_style();
+		$this->enqueue_front_error_cleanup_script();
+		?>
+		<div class="ageonce-oauth-error" role="alert">
+			<?php echo esc_html( $text ); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Enqueue one-time inline CSS for front OAuth error banner.
+	 */
+	private function enqueue_front_error_banner_style() {
+		if ( self::$front_error_banner_style_added ) {
+			return;
+		}
+
+		$handle  = 'ageonce-oauth-error-banner';
+		$version = defined( 'AGEONCE_VERIFICATION_VERSION' ) ? AGEONCE_VERIFICATION_VERSION : '1.0.0';
+
+		if ( function_exists( 'wp_register_style' ) && function_exists( 'wp_enqueue_style' ) && function_exists( 'wp_add_inline_style' ) ) {
+			wp_register_style( $handle, false, array(), $version );
+			wp_enqueue_style( $handle );
+			wp_add_inline_style( $handle, $this->get_front_error_banner_inline_css() );
+			self::$front_error_banner_style_added = true;
+		}
+	}
+
+	/**
+	 * Enqueue one-time inline JS that removes ageonce_err from the URL.
+	 */
+	private function enqueue_front_error_cleanup_script() {
+		if ( self::$front_error_cleanup_script_added ) {
+			return;
+		}
+
+		$handle  = 'ageonce-oauth-error-cleanup';
+		$version = defined( 'AGEONCE_VERIFICATION_VERSION' ) ? AGEONCE_VERIFICATION_VERSION : '1.0.0';
+
+		if ( function_exists( 'wp_register_script' ) && function_exists( 'wp_enqueue_script' ) && function_exists( 'wp_add_inline_script' ) ) {
+			wp_register_script( $handle, false, array(), $version, true );
+			wp_enqueue_script( $handle );
+			wp_add_inline_script( $handle, $this->get_front_error_cleanup_inline_js(), 'after' );
+			self::$front_error_cleanup_script_added = true;
+			return;
+		}
+
+		// Legacy fallback for very old environments missing enqueue APIs.
+		if ( function_exists( 'wp_print_inline_script_tag' ) ) {
+			wp_print_inline_script_tag( $this->get_front_error_cleanup_inline_js() );
+			self::$front_error_cleanup_script_added = true;
+		}
+	}
+
+	/**
+	 * @return string
+	 */
+	private function get_front_error_cleanup_inline_js() {
+		return "(function(){try{var u=new URL(window.location.href);if(u.searchParams.has('ageonce_err')){u.searchParams.delete('ageonce_err');window.history.replaceState({},'',u.pathname+u.search+u.hash);}}catch(e){}})();";
+	}
+
+	/**
+	 * @return string
+	 */
+	private function get_front_error_banner_inline_css() {
+		return '.ageonce-oauth-error{margin:1em;padding:12px 16px;border:1px solid #c3c4c7;background:#fcf0f1;color:#1d2327;font-size:14px;line-height:1.5;}';
+	}
+
+	private function verify_with_server( $code, $final_destination, $state ) {
+		$client_id     = get_option( 'ageonce_client_id' );
+		$client_secret = get_option( 'ageonce_client_secret' );
+		$api_host      = AGEONCE_API_URL;
+
+		$auth_string = base64_encode( $client_id . ':' . $client_secret );
+
+		$body_args = array(
+			'grant_type'   => 'authorization_code',
+			'code'         => $code,
+			'redirect_uri' => self::get_redirect_uri(),
+			'state'        => $state,
+		);
+
+		$this->log( 'Sending token request' );
+
+		$response = wp_remote_post( $api_host . '/oauth/token', array(
+			'headers' => array(
+				'Authorization' => 'Basic ' . $auth_string,
+				'Content-Type'  => 'application/x-www-form-urlencoded',
+			),
+			'body'    => $body_args,
+			'timeout' => 15,
+		) );
+
+		if ( is_wp_error( $response ) ) {
+			$this->log( 'Connection Error: ' . $response->get_error_message() );
+			$this->add_notice( __( 'Unable to connect to verification server. Please try again later.', 'age-verification-with-ageonce' ), 'error', 'connect' );
+			$this->redirect_after_notice( $final_destination );
+		}
+
+		$response_code = wp_remote_retrieve_response_code( $response );
+		$body          = wp_remote_retrieve_body( $response );
+		$data          = json_decode( $body, true );
+
+		if ( $response_code >= 400 ) {
+			$error_code = isset( $data['error'] ) ? $data['error'] : 'unknown_error';
+			$this->log( "API Error ($response_code): $error_code" );
+
+			switch ( $error_code ) {
+				case 'invalid_state':
+					$this->add_notice( __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ), 'error', 'csrf' );
+					break;
+				case 'expired_code':
+				case 'invalid_grant':
+					$this->add_notice( __( 'Session expired. Please click "Verify Age" again.', 'age-verification-with-ageonce' ), 'error', 'session' );
+					break;
+				case 'invalid_client':
+					$this->add_notice( __( 'Plugin configuration error (Client ID/Secret). Contact admin.', 'age-verification-with-ageonce' ), 'error', 'config' );
+					break;
+				default:
+					if ( function_exists( 'wc_add_notice' ) ) {
+						$msg = isset( $data['error_description'] ) ? $data['error_description'] : __( 'Verification failed.', 'age-verification-with-ageonce' );
+						wc_add_notice( $msg, 'error' );
+					} else {
+						$this->add_notice( __( 'Verification failed.', 'age-verification-with-ageonce' ), 'error', 'api' );
+					}
+			}
+
+			$this->redirect_after_notice( $final_destination );
+		}
+
+		if ( isset( $data['access_token'] ) ) {
+			$this->log( 'Token received successfully' );
+
+			if ( function_exists( 'WC' ) && WC()->session ) {
+				WC()->session->set( 'ageonce_verified', true );
+				if ( isset( $data['transaction_id'] ) ) {
+					WC()->session->set( 'ageonce_transaction_id', $data['transaction_id'] );
+				}
+				WC()->session->set( 'ageonce_timestamp', current_time( 'mysql' ) );
+			} else {
+				$this->set_verification_cookie();
+			}
+
+			$this->add_notice( __( 'Age verified successfully!', 'age-verification-with-ageonce' ), 'success' );
+
+			wp_safe_redirect( $final_destination );
+			exit;
+		}
+
+		$this->log( 'Unknown response format' );
+		$this->add_notice( __( 'Unexpected error. Please try again.', 'age-verification-with-ageonce' ), 'error', 'unknown' );
+		$this->redirect_after_notice( $final_destination );
+	}
+
+	/**
+	 * Set cookie for age verification when WooCommerce is not used (e.g. content-only site).
+	 */
+	private function set_verification_cookie() {
+		$expire = time() + DAY_IN_SECONDS;
+		setcookie( 'ageonce_verified', '1', $expire, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+	}
+
+	private function log( $message ) {
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- only when WP_DEBUG_LOG is on.
+			error_log( '[AgeOnce] ' . $message );
+		}
+	}
+}

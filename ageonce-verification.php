@@ -1,0 +1,93 @@
+<?php
+/**
+ * Plugin Name: AgeOnce Verification
+ * Plugin URI: https://www.ageonce.com/
+ * Description: Enterprise-grade Age Verification via AgeOnce API. Protects Checkout and Content.
+ * Version: 1.0.1
+ * Author: AgeOnce Team
+ * Author URI: https://www.ageonce.com
+ * License: GPL v2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain: age-verification-with-ageonce
+ * Domain Path: /languages
+ * Requires at least: 5.0
+ * Requires PHP: 7.4
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+define( 'AGEONCE_AUTH_URL', 'https://app.ageonce.com' );
+define( 'AGEONCE_API_URL', 'https://api.ageonce.com/api' );
+define( 'AGEONCE_CALLBACK_PARAM', 'ageonce_callback' );
+define( 'AGEONCE_VERIFICATION_VERSION', '1.0.1' );
+define( 'AGEONCE_VERIFICATION_PLUGIN_FILE', __FILE__ );
+
+class AgeOnce_Plugin {
+
+	public function __construct() {
+		$this->includes();
+		add_action( 'plugins_loaded', array( $this, 'init' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'admin_styles' ) );
+		add_filter( 'plugin_row_meta', array( $this, 'plugin_row_meta' ), 10, 2 );
+	}
+
+	private function includes() {
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-admin.php';
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-api.php';
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-checkout.php';
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-restrictions.php';
+	}
+
+	public function init() {
+		add_action( 'wp_logout', array( $this, 'clear_verification_cookie' ) );
+
+		new AgeOnce_Admin();
+		new AgeOnce_API();
+
+		if ( class_exists( 'WooCommerce' ) ) {
+			new AgeOnce_Checkout();
+		}
+
+		new AgeOnce_Restrictions();
+	}
+
+	/**
+	 * Clear ageonce_verified cookie on logout (used when WooCommerce is not active).
+	 */
+	public function clear_verification_cookie() {
+		if ( isset( $_COOKIE['ageonce_verified'] ) ) {
+			setcookie( 'ageonce_verified', '', time() - 3600, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+		}
+	}
+
+	public function admin_styles( $hook ) {
+		if ( $hook !== 'toplevel_page_ageonce-settings' ) {
+			return;
+		}
+		$version = defined( 'AGEONCE_VERIFICATION_VERSION' ) ? AGEONCE_VERIFICATION_VERSION : '1.0.0';
+		wp_enqueue_style( 'ageonce-admin-css', plugin_dir_url( __FILE__ ) . 'assets/css/admin.css', array(), $version );
+	}
+
+	/**
+	 * Add helpful links in the plugin row.
+	 *
+	 * @param array  $links    Existing plugin row links.
+	 * @param string $file     Plugin file path relative to plugins dir.
+	 * @return array
+	 */
+	public function plugin_row_meta( $links, $file ) {
+		if ( plugin_basename( __FILE__ ) !== $file ) {
+			return $links;
+		}
+
+		$custom_links = array(
+			'<a href="https://docs.ageonce.com/" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Docs', 'age-verification-with-ageonce' ) . '</a>',
+			'<a href="https://wordpress.org/support/plugin/age-verification-with-ageonce/" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Support', 'age-verification-with-ageonce' ) . '</a>',
+			'<a href="https://wordpress.org/support/plugin/age-verification-with-ageonce/reviews/#new-post" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Leave a Review', 'age-verification-with-ageonce' ) . '</a>',
+		);
+
+		return array_merge( $links, $custom_links );
+	}
+}
+
+new AgeOnce_Plugin();

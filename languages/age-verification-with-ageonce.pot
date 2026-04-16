@@ -1,0 +1,164 @@
+# Copyright (C) 2025 AgeOnce Team
+# This file is distributed under the GPL v2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: AgeOnce Verification 1.0.1\n"
+"Report-Msgid-Bugs-To: https://www.ageonce.com\n"
+"POT-Creation-Date: 2026-03-28 12:00+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Domain: age-verification-with-ageonce\n"
+
+#: includes/class-ageonce-admin.php
+msgid "AgeOnce"
+msgstr ""
+
+msgid "AgeOnce Settings"
+msgstr ""
+
+msgid "Documentation"
+msgstr ""
+
+msgid "API Credentials"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Enable or disable age verification for this site."
+msgstr ""
+
+msgid "Client ID"
+msgstr ""
+
+msgid "Client Secret"
+msgstr ""
+
+msgid "Redirect URL for AgeOnce Dashboard"
+msgstr ""
+
+msgid "Add this URL in your AgeOnce dashboard as the OAuth redirect URI. Copy and paste it there."
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Content Rules"
+msgstr ""
+
+msgid "Allow Manual Locking via Metabox"
+msgstr ""
+
+msgid "Active Age Groups:"
+msgstr ""
+
+#: includes/class-ageonce-admin.php
+#, php-format
+msgid "%s+ Rules"
+msgstr ""
+
+#: includes/class-ageonce-admin.php
+#, php-format
+msgid "Select items requiring users to be %s or older."
+msgstr ""
+
+msgid "Select All"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "Save Changes"
+msgstr ""
+
+#: includes/class-ageonce-api.php
+msgid "Verification denied by user."
+msgstr ""
+
+msgid "Unable to connect to verification server. Please try again later."
+msgstr ""
+
+msgid "Security check failed (CSRF). Please try again."
+msgstr ""
+
+msgid "Session expired. Please click \"Verify Age\" again."
+msgstr ""
+
+msgid "Plugin configuration error (Client ID/Secret). Contact admin."
+msgstr ""
+
+msgid "Verification failed."
+msgstr ""
+
+msgid "Age verified successfully!"
+msgstr ""
+
+msgid "Unexpected error. Please try again."
+msgstr ""
+
+#: includes/class-ageonce-checkout.php
+msgid "Age Verified. You can proceed."
+msgstr ""
+
+msgid "Age Verification Required"
+msgstr ""
+
+#: includes/class-ageonce-checkout.php
+#, php-format
+msgid "Your cart contains items rated %d+. Please verify your age to enable checkout."
+msgstr ""
+
+#: includes/class-ageonce-checkout.php
+#, php-format
+msgid "Verify Age (%d+)"
+msgstr ""
+
+msgid "Secure one-time check"
+msgstr ""
+
+msgid "Please verify your age above"
+msgstr ""
+
+msgid "Please verify your age to proceed."
+msgstr ""
+
+msgid "Age Verification"
+msgstr ""
+
+msgid "Verified by AgeOnce"
+msgstr ""
+
+msgid "Tx ID:"
+msgstr ""
+
+msgid "Verified At:"
+msgstr ""
+
+msgid "Not Verified"
+msgstr ""
+
+#: includes/class-ageonce-restrictions.php
+msgid "Restricted Content"
+msgstr ""
+
+#: includes/class-ageonce-restrictions.php
+#, php-format
+msgid "You must be %s years or older to view this content. Please verify your age."
+msgstr ""
+
+msgid "Verify Age"
+msgstr ""
+
+msgid "AgeOnce Protection"
+msgstr ""
+
+msgid "Require Age Verification"
+msgstr ""
+
+msgid "Enforce verification for this item."
+msgstr ""

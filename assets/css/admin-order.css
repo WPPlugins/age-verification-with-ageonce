@@ -1,0 +1,40 @@
+/**
+ * Order edit screen — Age Verification meta box.
+ */
+
+.ageonce-order-meta-verified {
+	padding: 12px;
+	background: #e7f7ed;
+	border-left: 4px solid #4ab866;
+	border-radius: 2px;
+}
+
+.ageonce-order-meta-verified-title {
+	color: #005c1e;
+	font-weight: bold;
+	margin: 0 0 8px;
+}
+
+.ageonce-order-meta-verified-line {
+	margin: 0 0 4px;
+	font-size: 12px;
+}
+
+.ageonce-order-meta-verified-time {
+	margin: 0;
+	font-size: 12px;
+	color: #555;
+}
+
+.ageonce-order-meta-unverified {
+	padding: 12px;
+	background: #fbeaea;
+	border-left: 4px solid #dc3232;
+	border-radius: 2px;
+}
+
+.ageonce-order-meta-unverified-title {
+	color: #8a2424;
+	font-weight: bold;
+	margin: 0;
+}
