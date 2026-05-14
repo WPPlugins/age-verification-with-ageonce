@@ -2,8 +2,8 @@
 /**
  * Plugin Name: AgeOnce Verification
  * Plugin URI: https://www.ageonce.com/
- * Description: Enterprise-grade Age Verification via AgeOnce API. Protects Checkout and Content.
- * Version: 1.0.1
+ * Description: Age verification for WooCommerce checkout and restricted content, powered by secure AgeOnce verification.
+ * Version: 1.0.2
  * Author: AgeOnce Team
  * Author URI: https://www.ageonce.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 define( 'AGEONCE_AUTH_URL', 'https://app.ageonce.com' );
 define( 'AGEONCE_API_URL', 'https://api.ageonce.com/api' );
 define( 'AGEONCE_CALLBACK_PARAM', 'ageonce_callback' );
-define( 'AGEONCE_VERIFICATION_VERSION', '1.0.1' );
+define( 'AGEONCE_VERIFICATION_VERSION', '1.0.2' );
 define( 'AGEONCE_VERIFICATION_PLUGIN_FILE', __FILE__ );
 
 class AgeOnce_Plugin {
@@ -28,6 +28,7 @@ class AgeOnce_Plugin {
 		$this->includes();
 		add_action( 'plugins_loaded', array( $this, 'init' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'admin_styles' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), array( $this, 'plugin_action_links' ) );
 		add_filter( 'plugin_row_meta', array( $this, 'plugin_row_meta' ), 10, 2 );
 	}
 
@@ -66,6 +67,24 @@ class AgeOnce_Plugin {
 		}
 		$version = defined( 'AGEONCE_VERIFICATION_VERSION' ) ? AGEONCE_VERIFICATION_VERSION : '1.0.0';
 		wp_enqueue_style( 'ageonce-admin-css', plugin_dir_url( __FILE__ ) . 'assets/css/admin.css', array(), $version );
+	}
+
+	/**
+	 * Add a Settings link next to Deactivate on the Plugins screen.
+	 *
+	 * @param array $links Existing plugin action links.
+	 * @return array
+	 */
+	public function plugin_action_links( $links ) {
+		$settings_link = sprintf(
+			'<a href="%s">%s</a>',
+			esc_url( admin_url( 'admin.php?page=ageonce-settings' ) ),
+			esc_html__( 'Settings', 'age-verification-with-ageonce' )
+		);
+
+		array_unshift( $links, $settings_link );
+
+		return $links;
 	}
 
 	/**

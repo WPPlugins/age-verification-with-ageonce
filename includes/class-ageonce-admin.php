@@ -8,6 +8,8 @@ class AgeOnce_Admin {
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'current_screen', array( $this, 'clean_admin_notices' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_scripts' ) );
+		add_action( 'wp_ajax_ageonce_test_connection', array( $this, 'ajax_test_connection' ) );
+		add_action( 'wp_ajax_ageonce_save_settings', array( $this, 'ajax_save_settings' ) );
 	}
 
 	public function enqueue_admin_scripts( $hook ) {
@@ -31,6 +33,27 @@ class AgeOnce_Admin {
 			$deps,
 			$version,
 			true
+		);
+
+		wp_localize_script(
+			'ageonce-admin-settings',
+			'ageonceAdmin',
+			array(
+				'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
+				'testNonce'         => wp_create_nonce( 'ageonce_test_connection' ),
+				'testingText'       => __( 'Testing connection...', 'age-verification-with-ageonce' ),
+				'missingFieldsText' => __( 'Enter Client ID and Client Secret first.', 'age-verification-with-ageonce' ),
+				'genericErrorText'  => __( 'Connection test failed. Please try again.', 'age-verification-with-ageonce' ),
+				'successTitleText'  => __( 'Connection verified', 'age-verification-with-ageonce' ),
+				'successHintText'   => __( 'Next: configure rules and run your first checkout/content test below.', 'age-verification-with-ageonce' ),
+				'errorTitleText'    => __( 'Connection failed', 'age-verification-with-ageonce' ),
+				'saveNonce'         => wp_create_nonce( 'ageonce_save_settings' ),
+				'saveTitleText'     => __( 'Settings saved', 'age-verification-with-ageonce' ),
+				'saveHintText'      => __( 'Changes were saved without page reload.', 'age-verification-with-ageonce' ),
+				'savingText'        => __( 'Saving...', 'age-verification-with-ageonce' ),
+				'selectedCountText' => __( '%d selected', 'age-verification-with-ageonce' ),
+				'settingsUpdated'   => isset( $_GET['settings-updated'] ) && sanitize_text_field( wp_unslash( $_GET['settings-updated'] ) ) === 'true',
+			)
 		);
 	}
 
@@ -211,6 +234,239 @@ class AgeOnce_Admin {
 		return $term_list;
 	}
 
+	private function has_configured_rules( array $rules ) {
+		foreach ( $rules as $data ) {
+			if ( ! is_array( $data ) || ! isset( $data['enabled'] ) || $data['enabled'] !== 'yes' ) {
+				continue;
+			}
+			if ( ! empty( $data['manual_lock_enabled'] ) && $data['manual_lock_enabled'] === 'yes' ) {
+				return true;
+			}
+			if ( ! empty( $data['ages'] ) && is_array( $data['ages'] ) ) {
+				foreach ( $data['ages'] as $age_block ) {
+					if ( ! empty( $age_block['taxonomies'] ) && is_array( $age_block['taxonomies'] ) ) {
+						foreach ( $age_block['taxonomies'] as $term_ids ) {
+							if ( ! empty( $term_ids ) ) {
+								return true;
+							}
+						}
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	private function get_connection_signature( $client_id, $client_secret ) {
+		return hash( 'sha256', (string) $client_id . '|' . (string) $client_secret . '|' . AgeOnce_API::get_redirect_uri() );
+	}
+
+	private function is_connection_tested( $client_id, $client_secret ) {
+		if ( trim( (string) $client_id ) === '' || trim( (string) $client_secret ) === '' ) {
+			return false;
+		}
+		return get_option( 'ageonce_connection_test_signature', '' ) === $this->get_connection_signature( $client_id, $client_secret );
+	}
+
+	private function render_setup_step( $is_done, $label, $description, $link_url = '', $link_label = '', $step_key = '' ) {
+		$classes = 'ageonce-setup-step' . ( $is_done ? ' is-done' : '' );
+		$icon    = $is_done ? 'dashicons-yes' : 'dashicons-marker';
+		$step_attr = $step_key ? ' data-ageonce-setup-step="' . esc_attr( $step_key ) . '"' : '';
+		?>
+		<li class="<?php echo esc_attr( $classes ); ?>"<?php echo $step_attr; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built from esc_attr above. ?>>
+			<span class="ageonce-setup-step-icon" aria-hidden="true">
+				<span class="dashicons <?php echo esc_attr( $icon ); ?>"></span>
+			</span>
+			<span class="ageonce-setup-step-body">
+				<strong><?php echo esc_html( $label ); ?></strong>
+				<span><?php echo esc_html( $description ); ?></span>
+				<?php if ( $link_url && $link_label ) : ?>
+					<a href="<?php echo esc_url( $link_url ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( $link_label ); ?> ↗</a>
+				<?php endif; ?>
+			</span>
+		</li>
+		<?php
+	}
+
+	private function is_primary_taxonomy( $post_type, $taxonomy ) {
+		$primary_map = array(
+			'product' => array( 'product_cat', 'product_tag' ),
+			'post'    => array( 'category', 'post_tag' ),
+		);
+
+		return isset( $primary_map[ $post_type ] ) && in_array( $taxonomy, $primary_map[ $post_type ], true );
+	}
+
+	private function render_taxonomy_rule_field( $pt_slug, $age, $tax_slug, $tax_obj, array $terms_list, array $selected_terms ) {
+		$selected_count = count( array_unique( array_map( 'absint', $selected_terms ) ) );
+		$select_id      = 'ageonce-select-' . sanitize_html_class( $pt_slug . '-' . $age . '-' . $tax_slug );
+		?>
+		<div class="ageonce-form-group ageonce-taxonomy-rule">
+			<div class="ageonce-taxonomy-head">
+				<div>
+					<label class="ageonce-label" for="<?php echo esc_attr( $select_id ); ?>"><?php echo esc_html( $tax_obj->labels->name ); ?></label>
+					<span class="ageonce-selected-count" data-selected-count-for="<?php echo esc_attr( $select_id ); ?>">
+						<?php
+						printf(
+							/* translators: %d: selected terms count. */
+							esc_html__( '%d selected', 'age-verification-with-ageonce' ),
+							absint( $selected_count )
+						);
+						?>
+					</span>
+				</div>
+				<div class="ageonce-action-links">
+					<a href="#" class="ageonce-action-link select-all" title="<?php esc_attr_e( 'Select every item in this rule group.', 'age-verification-with-ageonce' ); ?>"><?php esc_html_e( 'Select all', 'age-verification-with-ageonce' ); ?></a>
+					<span aria-hidden="true">/</span>
+					<a href="#" class="ageonce-action-link select-none" title="<?php esc_attr_e( 'Clear every item in this rule group.', 'age-verification-with-ageonce' ); ?>"><?php esc_html_e( 'None', 'age-verification-with-ageonce' ); ?></a>
+				</div>
+			</div>
+
+			<select id="<?php echo esc_attr( $select_id ); ?>"
+					name="ageonce_rules[<?php echo esc_attr( $pt_slug ); ?>][ages][<?php echo esc_attr( $age ); ?>][taxonomies][<?php echo esc_attr( $tax_slug ); ?>][]"
+					multiple class="wc-enhanced-select ageonce-select"
+					title="<?php esc_attr_e( 'Select the terms that should require age verification.', 'age-verification-with-ageonce' ); ?>"
+					aria-label="<?php echo esc_attr( $tax_obj->labels->name ); ?>">
+				<?php foreach ( $terms_list as $term_id => $term_name ) : ?>
+					<option value="<?php echo esc_attr( $term_id ); ?>"
+						<?php echo ( in_array( $term_id, $selected_terms, true ) || in_array( (string) $term_id, $selected_terms, true ) ) ? 'selected' : ''; ?>>
+						<?php echo esc_html( $term_name ); ?>
+					</option>
+				<?php endforeach; ?>
+			</select>
+		</div>
+		<?php
+	}
+
+	public function ajax_test_connection() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error(
+				array( 'message' => __( 'You do not have permission to test this connection.', 'age-verification-with-ageonce' ) ),
+				403
+			);
+		}
+
+		check_ajax_referer( 'ageonce_test_connection', 'nonce' );
+
+		$client_id     = isset( $_POST['client_id'] ) ? sanitize_text_field( wp_unslash( $_POST['client_id'] ) ) : '';
+		$client_secret = isset( $_POST['client_secret'] ) ? sanitize_text_field( wp_unslash( $_POST['client_secret'] ) ) : '';
+
+		if ( $client_id === '' || $client_secret === '' ) {
+			wp_send_json_error(
+				array( 'message' => __( 'Enter Client ID and Client Secret first.', 'age-verification-with-ageonce' ) ),
+				400
+			);
+		}
+
+		$response = wp_remote_post(
+			AGEONCE_API_URL . '/oauth/token',
+			array(
+				'headers' => array(
+					'Authorization' => 'Basic ' . base64_encode( $client_id . ':' . $client_secret ),
+					'Content-Type'  => 'application/x-www-form-urlencoded',
+				),
+				'body'    => array(
+					'grant_type'   => 'authorization_code',
+					'code'         => 'ageonce_connection_test',
+					'redirect_uri' => AgeOnce_API::get_redirect_uri(),
+					'state'        => 'ageonce_connection_test',
+				),
+				'timeout' => 15,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			wp_send_json_error(
+				array(
+					'message' => sprintf(
+						/* translators: %s: WordPress HTTP API error message. */
+						__( 'Unable to reach AgeOnce API: %s', 'age-verification-with-ageonce' ),
+						$response->get_error_message()
+					),
+				),
+				500
+			);
+		}
+
+		$response_code = wp_remote_retrieve_response_code( $response );
+		$body          = wp_remote_retrieve_body( $response );
+		$data          = json_decode( $body, true );
+		$error_code    = is_array( $data ) && isset( $data['error'] ) ? sanitize_key( (string) $data['error'] ) : '';
+
+		if ( in_array( $error_code, array( 'invalid_grant', 'expired_code', 'code_already_used', 'verification_not_found' ), true ) ) {
+			update_option( 'ageonce_client_id', $client_id, false );
+			update_option( 'ageonce_client_secret', $client_secret, false );
+			update_option( 'ageonce_connection_test_signature', $this->get_connection_signature( $client_id, $client_secret ), false );
+			wp_send_json_success(
+				array( 'message' => __( 'Connection looks good. Credentials were saved and the Redirect URL was accepted by AgeOnce.', 'age-verification-with-ageonce' ) )
+			);
+		}
+
+		if ( $error_code === 'invalid_client' ) {
+			delete_option( 'ageonce_connection_test_signature' );
+			wp_send_json_error(
+				array( 'message' => __( 'Invalid Client ID or Client Secret. Copy fresh credentials from the AgeOnce dashboard.', 'age-verification-with-ageonce' ) ),
+				401
+			);
+		}
+
+		if ( $error_code === 'invalid_redirect_uri' ) {
+			delete_option( 'ageonce_connection_test_signature' );
+			wp_send_json_error(
+				array( 'message' => __( 'AgeOnce rejected the Redirect URL. Copy the Redirect URL below into your AgeOnce dashboard and try again.', 'age-verification-with-ageonce' ) ),
+				400
+			);
+		}
+
+		wp_send_json_error(
+			array(
+				'message' => sprintf(
+					/* translators: 1: HTTP status code, 2: API error code. */
+					__( 'Unexpected API response (%1$d%2$s). Check credentials and try again.', 'age-verification-with-ageonce' ),
+					absint( $response_code ),
+					$error_code ? ', ' . $error_code : ''
+				),
+			),
+			$response_code ? $response_code : 500
+		);
+	}
+
+	public function ajax_save_settings() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'You do not have permission to save settings.', 'age-verification-with-ageonce' ) ), 403 );
+		}
+
+		check_ajax_referer( 'ageonce_save_settings', 'nonce' );
+
+		$form_data = isset( $_POST['form_data'] ) ? (string) wp_unslash( $_POST['form_data'] ) : '';
+		if ( $form_data === '' ) {
+			wp_send_json_error( array( 'message' => __( 'No form data received.', 'age-verification-with-ageonce' ) ), 400 );
+		}
+
+		$parsed = array();
+		parse_str( $form_data, $parsed );
+
+		$enabled = isset( $parsed['ageonce_enabled'] ) && $parsed['ageonce_enabled'] === 'yes' ? 'yes' : 'no';
+		$client_id = isset( $parsed['ageonce_client_id'] ) ? sanitize_text_field( (string) $parsed['ageonce_client_id'] ) : '';
+		$client_secret = isset( $parsed['ageonce_client_secret'] ) ? sanitize_text_field( (string) $parsed['ageonce_client_secret'] ) : '';
+		$rules = isset( $parsed['ageonce_rules'] ) ? $this->sanitize_rules( $parsed['ageonce_rules'] ) : array();
+
+		update_option( 'ageonce_enabled', $enabled, false );
+		update_option( 'ageonce_client_id', $client_id, false );
+		update_option( 'ageonce_client_secret', $client_secret, false );
+		update_option( 'ageonce_rules', $rules, false );
+
+		if ( ! $this->is_connection_tested( $client_id, $client_secret ) ) {
+			delete_option( 'ageonce_connection_test_signature' );
+		}
+
+		wp_send_json_success(
+			array(
+				'message' => __( 'Settings saved.', 'age-verification-with-ageonce' ),
+			)
+		);
+	}
+
 	public function render_settings_page() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
@@ -221,6 +477,8 @@ class AgeOnce_Admin {
 		$client_secret = get_option( 'ageonce_client_secret', '' );
 		$saved_rules   = (array) get_option( 'ageonce_rules', array() );
 		$missing_credentials = ( trim( (string) $client_id ) === '' || trim( (string) $client_secret ) === '' );
+		$has_rules     = $this->has_configured_rules( $saved_rules );
+		$connection_tested = $this->is_connection_tested( $client_id, $client_secret );
 		$plugin_base = defined( 'AGEONCE_VERIFICATION_PLUGIN_FILE' ) ? AGEONCE_VERIFICATION_PLUGIN_FILE : dirname( __DIR__ ) . '/ageonce-verification.php';
 		$onboarding_image_url = plugins_url( 'assets/images/plan.png', $plugin_base );
 
@@ -249,19 +507,54 @@ class AgeOnce_Admin {
 				<form method="post" action="options.php">
 					<?php settings_fields( 'ageonce_group' ); ?>
 
-					<?php if ( $missing_credentials ) : ?>
-						<div class="ageonce-notice ageonce-notice--hero">
-							<div class="ageonce-notice-content">
-								<strong><?php esc_html_e( 'New to AgeOnce?', 'age-verification-with-ageonce' ); ?></strong>
-								<p><?php esc_html_e( 'Choose a plan to get started, then generate your OAuth credentials in the AgeOnce dashboard.', 'age-verification-with-ageonce' ); ?></p>
-								<div class="ageonce-notice-links">
-									<a class="ageonce-notice-link ageonce-notice-link--primary" href="https://www.ageonce.com/pricing" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Choose plan', 'age-verification-with-ageonce' ); ?> ↗</a>
-									<a class="ageonce-notice-link ageonce-notice-link--ghost" href="https://www.ageonce.com/dashboard" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open dashboard', 'age-verification-with-ageonce' ); ?> ↗</a>
-								</div>
+					<div class="ageonce-notice ageonce-notice--hero">
+						<div class="ageonce-notice-content">
+							<strong><?php esc_html_e( 'Set up AgeOnce verification', 'age-verification-with-ageonce' ); ?></strong>
+							<p><?php esc_html_e( 'Start with the free plan, connect OAuth credentials, choose what to protect, then test checkout or restricted content.', 'age-verification-with-ageonce' ); ?></p>
+							<div class="ageonce-notice-links">
+								<a class="ageonce-notice-link ageonce-notice-link--primary" href="https://www.ageonce.com/pricing" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Start free', 'age-verification-with-ageonce' ); ?> ↗</a>
+								<a class="ageonce-notice-link ageonce-notice-link--ghost" href="https://www.ageonce.com/dashboard" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open dashboard', 'age-verification-with-ageonce' ); ?> ↗</a>
+								<a class="ageonce-notice-link ageonce-notice-link--ghost" href="https://docs.ageonce.com/wordpress" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'WordPress guide', 'age-verification-with-ageonce' ); ?> ↗</a>
 							</div>
-							<img src="<?php echo esc_url( $onboarding_image_url ); ?>" alt="<?php esc_attr_e( 'AgeOnce', 'age-verification-with-ageonce' ); ?>" class="ageonce-notice-image">
+							<ol class="ageonce-setup-list ageonce-hero-steps">
+								<?php
+								$this->render_setup_step(
+									! $missing_credentials,
+									__( 'Create account', 'age-verification-with-ageonce' ),
+									__( 'Start free and get OAuth keys.', 'age-verification-with-ageonce' ),
+									'',
+									'',
+									'account'
+								);
+								$this->render_setup_step(
+									! $missing_credentials,
+									__( 'Paste credentials', 'age-verification-with-ageonce' ),
+									__( 'Add Client ID and Secret below.', 'age-verification-with-ageonce' ),
+									'',
+									'',
+									'credentials'
+								);
+								$this->render_setup_step(
+									$connection_tested,
+									__( 'Add Redirect URL', 'age-verification-with-ageonce' ),
+									__( 'Copy this callback into AgeOnce.', 'age-verification-with-ageonce' ),
+									'',
+									'',
+									'redirect'
+								);
+								$this->render_setup_step(
+									$has_rules,
+									__( 'Protect content', 'age-verification-with-ageonce' ),
+									__( 'Choose products, posts, or pages.', 'age-verification-with-ageonce' ),
+									'',
+									'',
+									'rules'
+								);
+								?>
+							</ol>
 						</div>
-					<?php endif; ?>
+						<img src="<?php echo esc_url( $onboarding_image_url ); ?>" alt="<?php esc_attr_e( 'AgeOnce', 'age-verification-with-ageonce' ); ?>" class="ageonce-notice-image">
+					</div>
 
 					<div class="ageonce-card">
 						<div class="ageonce-card-header ageonce-card-header--static">
@@ -283,14 +576,14 @@ class AgeOnce_Admin {
 								<div class="ageonce-form-group">
 									<div class="ageonce-label-row">
 										<label class="ageonce-label"><?php esc_html_e( 'Client ID', 'age-verification-with-ageonce' ); ?></label>
-										<a href="https://app.ageonce.com/dashboard" target="_blank" rel="noopener noreferrer" class="ageonce-inline-link"><?php esc_html_e( 'Get from dashboard', 'age-verification-with-ageonce' ); ?> ↗</a>
+										<a href="https://www.ageonce.com/dashboard/settings" target="_blank" rel="noopener noreferrer" class="ageonce-inline-link"><?php esc_html_e( 'Get from dashboard', 'age-verification-with-ageonce' ); ?> ↗</a>
 									</div>
 									<input type="text" name="ageonce_client_id" value="<?php echo esc_attr( $client_id ); ?>" class="ageonce-input">
 								</div>
 								<div class="ageonce-form-group">
 									<div class="ageonce-label-row">
 										<label class="ageonce-label"><?php esc_html_e( 'Client Secret', 'age-verification-with-ageonce' ); ?></label>
-										<a href="https://app.ageonce.com/dashboard" target="_blank" rel="noopener noreferrer" class="ageonce-inline-link"><?php esc_html_e( 'Get from dashboard', 'age-verification-with-ageonce' ); ?> ↗</a>
+										<a href="https://www.ageonce.com/dashboard/settings" target="_blank" rel="noopener noreferrer" class="ageonce-inline-link"><?php esc_html_e( 'Get from dashboard', 'age-verification-with-ageonce' ); ?> ↗</a>
 									</div>
 									<input type="password" name="ageonce_client_secret" value="<?php echo esc_attr( $client_secret ); ?>" class="ageonce-input">
 								</div>
@@ -305,10 +598,46 @@ class AgeOnce_Admin {
 									</button>
 								</div>
 							</div>
+							<div class="ageonce-test-connection">
+								<button type="button" class="button ageonce-btn-secondary" id="ageonce-test-connection"><?php esc_html_e( 'Test connection', 'age-verification-with-ageonce' ); ?></button>
+								<output class="ageonce-test-result" id="ageonce-test-result" aria-live="polite"></output>
+							</div>
+							<div class="ageonce-next-test">
+								<strong><?php esc_html_e( 'Next: run your first real test', 'age-verification-with-ageonce' ); ?></strong>
+								<p><?php esc_html_e( 'After connection is successful, run one live flow so the plugin is fully activated on your site.', 'age-verification-with-ageonce' ); ?></p>
+								<div class="ageonce-next-test-grid">
+									<div class="ageonce-next-test-item">
+										<span class="dashicons dashicons-cart"></span>
+										<div>
+											<b><?php esc_html_e( 'WooCommerce checkout test', 'age-verification-with-ageonce' ); ?></b>
+											<span><?php esc_html_e( 'Enable rules for Products/Categories, add a restricted product to cart, then verify at checkout.', 'age-verification-with-ageonce' ); ?></span>
+										</div>
+									</div>
+									<div class="ageonce-next-test-item">
+										<span class="dashicons dashicons-admin-page"></span>
+										<div>
+											<b><?php esc_html_e( 'Content gate test', 'age-verification-with-ageonce' ); ?></b>
+											<span><?php esc_html_e( 'Enable Post/Page rules, open a restricted page in incognito, and confirm the age gate appears.', 'age-verification-with-ageonce' ); ?></span>
+										</div>
+									</div>
+								</div>
+								<a href="https://docs.ageonce.com/wordpress/installation#verify-installation" target="_blank" rel="noopener noreferrer" class="ageonce-inline-link"><?php esc_html_e( 'Open full testing guide', 'age-verification-with-ageonce' ); ?> ↗</a>
+							</div>
 						</div>
 					</div>
 
 					<h2 class="ageonce-title ageonce-title--section"><?php esc_html_e( 'Content Rules', 'age-verification-with-ageonce' ); ?></h2>
+					<div class="ageonce-rules-guide">
+						<div>
+							<strong><?php esc_html_e( 'Choose what should require age verification', 'age-verification-with-ageonce' ); ?></strong>
+							<p><?php esc_html_e( 'Start with categories or tags for the simplest setup. Use advanced taxonomies only when you need tighter control.', 'age-verification-with-ageonce' ); ?></p>
+						</div>
+						<ol>
+							<li><?php esc_html_e( 'Turn on a content type', 'age-verification-with-ageonce' ); ?></li>
+							<li><?php esc_html_e( 'Pick active age groups', 'age-verification-with-ageonce' ); ?></li>
+							<li><?php esc_html_e( 'Select categories, tags, posts, or products to protect', 'age-verification-with-ageonce' ); ?></li>
+						</ol>
+					</div>
 
 					<?php foreach ( $final_post_types as $pt_slug => $pt_obj ) :
 						$taxonomies    = get_object_taxonomies( $pt_slug, 'objects' );
@@ -317,18 +646,27 @@ class AgeOnce_Admin {
 						?>
 
 						<div class="ageonce-card" id="card-<?php echo esc_attr( $pt_slug ); ?>">
-							<div class="ageonce-card-header" onclick="document.getElementById('toggle-<?php echo esc_attr( $pt_slug ); ?>').click()">
+							<div class="ageonce-card-header" onclick="document.getElementById('toggle-<?php echo esc_attr( $pt_slug ); ?>').click()" title="<?php esc_attr_e( 'Click to open or close rules for this content type.', 'age-verification-with-ageonce' ); ?>">
 								<div>
 									<h2 class="ageonce-card-title ageonce-card-title--sm">
 										<?php echo esc_html( $pt_obj->labels->name ); ?>
 									</h2>
-									<span class="ageonce-desc"><?php echo esc_html( $pt_slug ); ?></span>
+									<span class="ageonce-desc">
+										<?php
+										printf(
+											/* translators: %s: post type slug. */
+											esc_html__( 'Rules for %s', 'age-verification-with-ageonce' ),
+											esc_html( $pt_slug )
+										);
+										?>
+									</span>
 								</div>
 								<label class="ageonce-switch" onclick="event.stopPropagation()">
 									<input type="checkbox" id="toggle-<?php echo esc_attr( $pt_slug ); ?>"
 										   name="ageonce_rules[<?php echo esc_attr( $pt_slug ); ?>][enabled]" value="yes"
 										   <?php checked( $is_enabled ); ?>
-										   onchange="toggleAccordion('<?php echo esc_js( $pt_slug ); ?>')">
+										   onchange="toggleAccordion('<?php echo esc_js( $pt_slug ); ?>')"
+										   title="<?php esc_attr_e( 'Enable age verification rules for this content type.', 'age-verification-with-ageonce' ); ?>">
 									<span class="ageonce-slider"></span>
 								</label>
 							</div>
@@ -336,18 +674,23 @@ class AgeOnce_Admin {
 							<div class="ageonce-card-body <?php echo $is_enabled ? 'open' : ''; ?>" id="body-<?php echo esc_attr( $pt_slug ); ?>">
 
 								<div class="ageonce-form-group ageonce-form-group--mb">
-									<label class="ageonce-toggle-label">
+									<label class="ageonce-toggle-label" title="<?php esc_attr_e( 'Adds a per-item metabox so editors can manually lock individual posts, pages, or products.', 'age-verification-with-ageonce' ); ?>">
 										<input type="checkbox" name="ageonce_rules[<?php echo esc_attr( $pt_slug ); ?>][manual_lock_enabled]" value="yes"
 											class="ageonce-checkbox-inline"
 											<?php checked( isset( $saved_rules[ $pt_slug ]['manual_lock_enabled'] ) ? $saved_rules[ $pt_slug ]['manual_lock_enabled'] : '', 'yes' ); ?>>
 										<?php esc_html_e( 'Allow Manual Locking via Metabox', 'age-verification-with-ageonce' ); ?>
 									</label>
+									<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'Optional: lets editors lock individual items without selecting a category or tag.', 'age-verification-with-ageonce' ); ?></p>
 								</div>
 
 								<div class="ageonce-age-selector">
 									<span class="ageonce-age-selector-label"><?php esc_html_e( 'Active Age Groups:', 'age-verification-with-ageonce' ); ?></span>
 									<?php foreach ( $age_groups as $age ) : ?>
-										<label class="ageonce-age-option">
+										<label class="ageonce-age-option" title="<?php echo esc_attr( sprintf(
+											/* translators: %s: age group, e.g. 18. */
+											__( 'Show a %s+ rules tab for this content type.', 'age-verification-with-ageonce' ),
+											$age
+										) ); ?>">
 											<input type="checkbox" name="ageonce_rules[<?php echo esc_attr( $pt_slug ); ?>][enabled_ages][]" value="<?php echo esc_attr( $age ); ?>"
 												<?php checked( in_array( $age, $enabled_ages ) ); ?>
 												onchange="toggleTabs('<?php echo esc_js( $pt_slug ); ?>')">
@@ -403,38 +746,70 @@ class AgeOnce_Admin {
 												?>
 											</p>
 
-											<div class="ageonce-grid-2">
-												<?php foreach ( $taxonomies as $tax_slug => $tax_obj ) :
-													$terms_list = $this->get_formatted_terms( $tax_slug );
-													if ( empty( $terms_list ) ) {
-														continue;
-													}
+											<?php
+											$taxonomy_fields     = array();
+											$primary_taxonomies  = array();
+											$advanced_taxonomies = array();
+											foreach ( $taxonomies as $tax_slug => $tax_obj ) :
+												$terms_list = $this->get_formatted_terms( $tax_slug );
+												if ( empty( $terms_list ) ) {
+													continue;
+												}
 
-													$selected_terms = isset( $saved_rules[ $pt_slug ]['ages'][ $age ]['taxonomies'][ $tax_slug ] )
-														? $saved_rules[ $pt_slug ]['ages'][ $age ]['taxonomies'][ $tax_slug ]
-														: array();
-													?>
-													<div class="ageonce-form-group">
-														<div class="ageonce-taxonomy-head">
-															<label class="ageonce-label"><?php echo esc_html( $tax_obj->labels->name ); ?></label>
-															<div class="ageonce-action-links">
-																<a href="#" class="ageonce-action-link select-all"><?php esc_html_e( 'Select All', 'age-verification-with-ageonce' ); ?></a> /
-																<a href="#" class="ageonce-action-link select-none"><?php esc_html_e( 'None', 'age-verification-with-ageonce' ); ?></a>
-															</div>
-														</div>
+												$selected_terms = isset( $saved_rules[ $pt_slug ]['ages'][ $age ]['taxonomies'][ $tax_slug ] )
+													? $saved_rules[ $pt_slug ]['ages'][ $age ]['taxonomies'][ $tax_slug ]
+													: array();
+												$field = array(
+													'slug'     => $tax_slug,
+													'object'   => $tax_obj,
+													'terms'    => $terms_list,
+													'selected' => (array) $selected_terms,
+												);
+												$taxonomy_fields[] = $field;
+											endforeach;
 
-														<select name="ageonce_rules[<?php echo esc_attr( $pt_slug ); ?>][ages][<?php echo esc_attr( $age ); ?>][taxonomies][<?php echo esc_attr( $tax_slug ); ?>][]"
-																multiple class="wc-enhanced-select ageonce-select">
-															<?php foreach ( $terms_list as $term_id => $term_name ) : ?>
-																<option value="<?php echo esc_attr( $term_id ); ?>"
-																	<?php echo ( in_array( $term_id, $selected_terms ) || in_array( (string) $term_id, $selected_terms ) ) ? 'selected' : ''; ?>>
-																	<?php echo esc_html( $term_name ); ?>
-																</option>
-															<?php endforeach; ?>
-														</select>
+											foreach ( $taxonomy_fields as $field ) {
+												if ( $this->is_primary_taxonomy( $pt_slug, $field['slug'] ) ) {
+													$primary_taxonomies[] = $field;
+												} else {
+													$advanced_taxonomies[] = $field;
+												}
+											}
+
+											if ( empty( $primary_taxonomies ) && ! empty( $advanced_taxonomies ) ) {
+												$primary_taxonomies = array_splice( $advanced_taxonomies, 0, 1 );
+											}
+											?>
+
+											<?php if ( ! empty( $primary_taxonomies ) ) : ?>
+												<div class="ageonce-rule-section">
+													<div class="ageonce-rule-section-heading">
+														<strong><?php esc_html_e( 'Recommended rules', 'age-verification-with-ageonce' ); ?></strong>
+														<span><?php esc_html_e( 'Best for most stores and sites.', 'age-verification-with-ageonce' ); ?></span>
 													</div>
-												<?php endforeach; ?>
-											</div>
+													<div class="ageonce-grid-2">
+														<?php
+														foreach ( $primary_taxonomies as $field ) {
+															$this->render_taxonomy_rule_field( $pt_slug, $age, $field['slug'], $field['object'], $field['terms'], $field['selected'] );
+														}
+														?>
+													</div>
+												</div>
+											<?php endif; ?>
+
+											<?php if ( ! empty( $advanced_taxonomies ) ) : ?>
+												<details class="ageonce-advanced-rules">
+													<summary><?php esc_html_e( 'Advanced taxonomies', 'age-verification-with-ageonce' ); ?></summary>
+													<p class="ageonce-desc"><?php esc_html_e( 'Use these only if you want to trigger age verification from product attributes, visibility, or custom taxonomies.', 'age-verification-with-ageonce' ); ?></p>
+													<div class="ageonce-grid-2">
+														<?php
+														foreach ( $advanced_taxonomies as $field ) {
+															$this->render_taxonomy_rule_field( $pt_slug, $age, $field['slug'], $field['object'], $field['terms'], $field['selected'] );
+														}
+														?>
+													</div>
+												</details>
+											<?php endif; ?>
 										</div>
 									<?php endforeach; ?>
 
@@ -447,6 +822,13 @@ class AgeOnce_Admin {
 						<button type="submit" class="ageonce-btn-primary button button-primary"><?php esc_html_e( 'Save Changes', 'age-verification-with-ageonce' ); ?></button>
 					</div>
 				</form>
+			</div>
+		</div>
+		<div class="ageonce-toast ageonce-toast--hidden" id="ageonce-live-status" aria-live="polite">
+			<span class="dashicons" aria-hidden="true"></span>
+			<div>
+				<strong></strong>
+				<p></p>
 			</div>
 		</div>
 		<?php
