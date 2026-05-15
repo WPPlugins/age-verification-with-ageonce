@@ -4,7 +4,7 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, checkout, restricted content
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -136,6 +136,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.3 =
+* Category rules now match descendant terms (e.g. a parent category in Content Rules applies to products assigned only to a child category, including checkout).
+
 = 1.0.2 =
 * Improved the first-run admin experience with a setup checklist, connection testing, automatic credential saving after a successful test, and clearer toast notifications.
 * Redesigned Content Rules with a quick-start guide, recommended versus advanced taxonomy groups, selected-item counters, and clearer control explanations.
@@ -152,6 +155,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.3 =
+Taxonomy rules apply to descendant categories/tags in the hierarchy (checkout and content gate).
 
 = 1.0.2 =
 Improves setup guidance, connection testing, Content Rules usability, and WordPress.org screenshots.

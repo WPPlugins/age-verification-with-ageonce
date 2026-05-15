@@ -12,6 +12,26 @@ class AgeOnce_Restrictions {
 		add_filter( 'the_content', array( $this, 'filter_content' ) );
 	}
 
+	/**
+	 * True when a post term equals a restricted term, or any ancestor of the post term is restricted (parent category rule matches child-only assignment).
+	 *
+	 * @param int    $term_id             Term attached to the post.
+	 * @param string $tax_slug            Taxonomy slug.
+	 * @param array  $restricted_term_ids Term IDs from rules (may be int or string).
+	 */
+	private static function post_term_matches_restricted_list( $term_id, $tax_slug, array $restricted_term_ids ) {
+		if ( in_array( $term_id, $restricted_term_ids ) || in_array( (string) $term_id, $restricted_term_ids ) ) {
+			return true;
+		}
+		$ancestors = get_ancestors( (int) $term_id, $tax_slug );
+		foreach ( $ancestors as $ancestor_id ) {
+			if ( in_array( $ancestor_id, $restricted_term_ids ) || in_array( (string) $ancestor_id, $restricted_term_ids ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static function get_required_age_for_content( $post_id ) {
 		if ( ! $post_id ) {
 			return 0;
@@ -52,7 +72,7 @@ class AgeOnce_Restrictions {
 					}
 
 					foreach ( $post_terms as $term_id ) {
-						if ( in_array( $term_id, $restricted_term_ids ) || in_array( (string) $term_id, $restricted_term_ids ) ) {
+						if ( self::post_term_matches_restricted_list( $term_id, $tax_slug, $restricted_term_ids ) ) {
 							return $age;
 						}
 					}
