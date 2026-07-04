@@ -1,21 +1,25 @@
 === AgeOnce Age Verification for WooCommerce ===
 
 Contributors: ageonce
-Tags: age verification, woocommerce, age gate, checkout, restricted content
+Tags: age verification, woocommerce, age gate, vape, alcohol, tobacco, cbd, adult content, age check, compliance
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Age verification for WooCommerce checkout and restricted content, powered by secure AgeOnce verification.
+Privacy-first age verification for WooCommerce — 16+, 18+, 21+ checks. Free for the first 100 verifications/month, no card. No IDs stored on your site.
 
 == Description ==
 
-AgeOnce helps WooCommerce stores protect age-restricted products and content with a secure age verification flow. Use it for alcohol, tobacco, vaping, cannabis, adult content, supplements, events, memberships, or any other WordPress content that should be shown only after age verification.
+**Privacy-first age verification for WooCommerce and WordPress.** AgeOnce helps stores sell age-restricted products legally without archiving customer IDs or face images on your server — your site keeps only the verification outcome and an Audit ID. Start free with 100 verifications per month, no credit card required.
+
+Use it for alcohol, tobacco, vaping, cannabis, adult content, supplements, events, memberships, or any other WordPress content that should be shown only after age verification.
 
 Instead of relying on a simple "Are you 18?" popup, AgeOnce sends the visitor through a dedicated verification flow and then returns them to your store. The plugin can block WooCommerce checkout until verification is complete, protect selected posts or pages, and record verification details on WooCommerce orders.
+
+Age assurance is now a legal requirement in many markets — the UK Online Safety Act, US state age-verification laws, the EU Digital Services Act, and FDA PACT rules for tobacco and vape all expect real checks rather than a self-declared age box. AgeOnce gives you a workflow you can show an auditor while keeping data collection to a minimum.
 
 You can start with the AgeOnce free plan. No credit card is required for the free tier, so you can install the plugin, connect your site, and test the full WooCommerce or content restriction flow before upgrading.
 
@@ -136,6 +140,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.4 =
+* Readme: clearer WooCommerce and privacy-first summary, free-tier hook (100 verifications/month, no card), expanded plugin tags, and added compliance context (UK Online Safety Act, US state laws, EU DSA, FDA PACT). No code changes.
+
 = 1.0.3 =
 * Category rules now match descendant terms (e.g. a parent category in Content Rules applies to products assigned only to a child category, including checkout).
 
@@ -155,6 +162,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.4 =
+Readme refresh only: clearer description, free-tier hook, and more accurate tags. No code changes.
 
 = 1.0.3 =
 Taxonomy rules apply to descendant categories/tags in the hierarchy (checkout and content gate).
