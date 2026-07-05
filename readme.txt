@@ -1,10 +1,10 @@
 === AgeOnce Age Verification for WooCommerce ===
 
 Contributors: ageonce
-Tags: age verification, woocommerce, age gate, vape, alcohol, tobacco, cbd, adult content, age check, compliance
+Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.4
+Stable tag: 1.0.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -140,6 +140,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.5 =
+* Readme: reduce Tags to 5 (WordPress.org limit). Same description as 1.0.4.
+
 = 1.0.4 =
 * Readme: clearer WooCommerce and privacy-first summary, free-tier hook (100 verifications/month, no card), expanded plugin tags, and added compliance context (UK Online Safety Act, US state laws, EU DSA, FDA PACT). No code changes.
 
@@ -162,6 +165,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.5 =
+Readme only: Tags trimmed to WordPress.org maximum of 5.
 
 = 1.0.4 =
 Readme refresh only: clearer description, free-tier hook, and more accurate tags. No code changes.
