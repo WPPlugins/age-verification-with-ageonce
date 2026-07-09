@@ -4,16 +4,38 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.5
+Stable tag: 1.0.6
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Privacy-first age verification for WooCommerce — 16+, 18+, 21+ checks. Free for the first 100 verifications/month, no card. No IDs stored on your site.
+Privacy-first age verification for WooCommerce — 16+, 18+, 21+ checks. Free for the first 100 verifications/month, no card. No IDs stored on-site.
 
 == Description ==
 
 **Privacy-first age verification for WooCommerce and WordPress.** AgeOnce helps stores sell age-restricted products legally without archiving customer IDs or face images on your server — your site keeps only the verification outcome and an Audit ID. Start free with 100 verifications per month, no credit card required.
+
+= See how it works =
+
+[youtube https://youtu.be/jgeSc9HrJ2M]
+
+= Screenshots =
+
+<img src="https://ps.w.org/age-verification-with-ageonce/assets/screenshot-1.png" alt="AgeOnce settings dashboard with setup checklist, OAuth credentials, redirect URL, test connection, and first-run test guidance." />
+
+AgeOnce settings dashboard with setup checklist, OAuth credentials, redirect URL, test connection, and first-run test guidance.
+
+<img src="https://ps.w.org/age-verification-with-ageonce/assets/screenshot-2.png" alt="Content Rules screen for selecting age groups, product categories, tags, and advanced taxonomies that require age verification." />
+
+Content Rules screen for selecting age groups, product categories, tags, and advanced taxonomies that require age verification.
+
+<img src="https://ps.w.org/age-verification-with-ageonce/assets/screenshot-3.png" alt="WooCommerce checkout age gate that blocks restricted carts until the customer completes AgeOnce verification." />
+
+WooCommerce checkout age gate that blocks restricted carts until the customer completes AgeOnce verification.
+
+<img src="https://ps.w.org/age-verification-with-ageonce/assets/screenshot-4.png" alt="Restricted content gate for posts and pages that require age verification before viewing." />
+
+Restricted content gate for posts and pages that require age verification before viewing.
 
 Use it for alcohol, tobacco, vaping, cannabis, adult content, supplements, events, memberships, or any other WordPress content that should be shown only after age verification.
 
@@ -140,6 +162,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.6 =
+* Readme: shorten short description to WordPress.org 150-character limit; add setup demo YouTube video and screenshots near the top of the Description section. No code changes.
+
 = 1.0.5 =
 * Readme: reduce Tags to 5 (WordPress.org limit). Same description as 1.0.4.
 
@@ -165,6 +190,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.6 =
+Readme only: short description fix, setup demo video, and screenshots higher in the Description section.
 
 = 1.0.5 =
 Readme only: Tags trimmed to WordPress.org maximum of 5.
