@@ -21,6 +21,7 @@ class AgeOnce_Checkout {
 			WC()->session->set( 'ageonce_transaction_id', null );
 			WC()->session->set( 'ageonce_timestamp', null );
 		}
+		AgeOnce_API::clear_verification_cookie();
 	}
 
 	/**
@@ -46,7 +47,7 @@ class AgeOnce_Checkout {
 		if ( ! $this->checkout_has_age_restricted_cart() ) {
 			return false;
 		}
-		return ! AgeOnce_API::is_wc_verification_valid();
+		return ! AgeOnce_API::is_verified();
 	}
 
 	/**
@@ -151,7 +152,7 @@ class AgeOnce_Checkout {
 			return;
 		}
 
-		$is_verified = AgeOnce_API::is_wc_verification_valid();
+		$is_verified = AgeOnce_API::is_verified();
 
 		if ( $is_verified ) {
 			?>
@@ -222,7 +223,7 @@ class AgeOnce_Checkout {
 		if ( $required_age === 0 ) {
 			return;
 		}
-		$is_verified = AgeOnce_API::is_wc_verification_valid();
+		$is_verified = AgeOnce_API::is_verified();
 
 		if ( ! $is_verified ) {
 			wc_clear_notices();
@@ -262,7 +263,7 @@ class AgeOnce_Checkout {
 	}
 
 	public function add_verification_to_order_object( $order, $data ) {
-		if ( AgeOnce_API::is_wc_verification_valid() ) {
+		if ( AgeOnce_API::is_verified() ) {
 			$order->update_meta_data( '_ageonce_status', 'verified' );
 			$tx_id = WC()->session->get( 'ageonce_transaction_id' );
 			if ( $tx_id ) {
@@ -277,7 +278,7 @@ class AgeOnce_Checkout {
 	}
 
 	public function save_order_meta_legacy( $order_id ) {
-		if ( ! AgeOnce_API::is_wc_verification_valid() ) {
+		if ( ! AgeOnce_API::is_verified() ) {
 			return;
 		}
 		$order = wc_get_order( $order_id );

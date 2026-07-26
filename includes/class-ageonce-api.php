@@ -100,7 +100,7 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * Check whether WooCommerce verification flag is still valid.
+	 * Check whether WooCommerce session verification flag is still valid.
 	 * Matches non-WooCommerce behavior: 24-hour validity window.
 	 *
 	 * @param bool $clear_expired Whether to clear stale WC session values.
@@ -142,6 +142,124 @@ class AgeOnce_API {
 		}
 
 		return $is_valid;
+	}
+
+	/**
+	 * Whether the visitor is age-verified (WC session and/or fallback cookie).
+	 * Guests on My Account often have no durable WC session — cookie covers that case.
+	 *
+	 * @param bool $clear_expired Whether to clear stale WC session / cookie values.
+	 * @return bool
+	 */
+	public static function is_verified( $clear_expired = true ) {
+		if ( self::is_wc_verification_valid( $clear_expired ) ) {
+			return true;
+		}
+
+		if ( ! self::is_verification_cookie_valid( $clear_expired ) ) {
+			return false;
+		}
+
+		// Hydrate WC session for this request so checkout/registration meta can use it.
+		if ( function_exists( 'WC' ) && WC()->session ) {
+			self::ensure_wc_customer_session();
+			if ( ! WC()->session->get( 'ageonce_verified' ) ) {
+				WC()->session->set( 'ageonce_verified', true );
+				if ( ! WC()->session->get( 'ageonce_timestamp' ) ) {
+					$cookie_ts = self::get_verification_cookie_timestamp();
+					WC()->session->set(
+						'ageonce_timestamp',
+						$cookie_ts ? date_i18n( 'Y-m-d H:i:s', $cookie_ts ) : current_time( 'mysql' )
+					);
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Ensure WooCommerce starts a customer session cookie (needed for guests without a cart).
+	 */
+	public static function ensure_wc_customer_session() {
+		if ( ! function_exists( 'WC' ) || ! WC()->session ) {
+			return;
+		}
+		if ( is_callable( array( WC()->session, 'has_session' ) ) && WC()->session->has_session() ) {
+			return;
+		}
+		if ( is_callable( array( WC()->session, 'set_customer_session_cookie' ) ) ) {
+			WC()->session->set_customer_session_cookie( true );
+		}
+	}
+
+	/**
+	 * @return int|null Unix timestamp from cookie, or null.
+	 */
+	private static function get_verification_cookie_timestamp() {
+		if ( empty( $_COOKIE['ageonce_verified'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only cookie; sanitized below.
+			return null;
+		}
+		$raw = sanitize_text_field( wp_unslash( (string) $_COOKIE['ageonce_verified'] ) );
+		if ( $raw === '1' ) {
+			// Legacy cookie without timestamp — treat as "now" for hydration only.
+			return time();
+		}
+		if ( ctype_digit( $raw ) ) {
+			return (int) $raw;
+		}
+		return null;
+	}
+
+	/**
+	 * Cookie fallback validity (24h). Value is unix timestamp, or legacy "1".
+	 *
+	 * @param bool $clear_expired Whether to clear an expired cookie.
+	 * @return bool
+	 */
+	public static function is_verification_cookie_valid( $clear_expired = true ) {
+		if ( empty( $_COOKIE['ageonce_verified'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Presence check only.
+			return false;
+		}
+
+		$raw = sanitize_text_field( wp_unslash( (string) $_COOKIE['ageonce_verified'] ) );
+
+		if ( $raw === '1' ) {
+			return true;
+		}
+
+		if ( ! ctype_digit( $raw ) ) {
+			if ( $clear_expired ) {
+				self::clear_verification_cookie();
+			}
+			return false;
+		}
+
+		$timestamp = (int) $raw;
+		$is_valid  = ( time() - $timestamp ) <= DAY_IN_SECONDS;
+		if ( ! $is_valid && $clear_expired ) {
+			self::clear_verification_cookie();
+		}
+
+		return $is_valid;
+	}
+
+	/**
+	 * Persist verification cookie (HttpOnly). Value = unix timestamp for 24h checks.
+	 */
+	public static function set_verification_cookie() {
+		$now    = time();
+		$expire = $now + DAY_IN_SECONDS;
+		setcookie( 'ageonce_verified', (string) $now, $expire, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+		$_COOKIE['ageonce_verified'] = (string) $now;
+	}
+
+	/**
+	 * Clear the verification cookie.
+	 */
+	public static function clear_verification_cookie() {
+		setcookie( 'ageonce_verified', '', time() - HOUR_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+		unset( $_COOKIE['ageonce_verified'] );
 	}
 
 	/**
@@ -413,14 +531,16 @@ class AgeOnce_API {
 			$this->log( 'Token received successfully' );
 
 			if ( function_exists( 'WC' ) && WC()->session ) {
+				self::ensure_wc_customer_session();
 				WC()->session->set( 'ageonce_verified', true );
 				if ( isset( $data['transaction_id'] ) ) {
 					WC()->session->set( 'ageonce_transaction_id', $data['transaction_id'] );
 				}
 				WC()->session->set( 'ageonce_timestamp', current_time( 'mysql' ) );
-			} else {
-				$this->set_verification_cookie();
 			}
+
+			// Always set cookie so guests without a durable WC session stay verified after redirect.
+			self::set_verification_cookie();
 
 			$this->add_notice( __( 'Age verified successfully!', 'age-verification-with-ageonce' ), 'success' );
 
@@ -431,14 +551,6 @@ class AgeOnce_API {
 		$this->log( 'Unknown response format' );
 		$this->add_notice( __( 'Unexpected error. Please try again.', 'age-verification-with-ageonce' ), 'error', 'unknown' );
 		$this->redirect_after_notice( $final_destination );
-	}
-
-	/**
-	 * Set cookie for age verification when WooCommerce is not used (e.g. content-only site).
-	 */
-	private function set_verification_cookie() {
-		$expire = time() + DAY_IN_SECONDS;
-		setcookie( 'ageonce_verified', '1', $expire, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
 	}
 
 	private function log( $message ) {

@@ -116,6 +116,29 @@ class AgeOnce_Admin {
 				'sanitize_callback' => array( $this, 'sanitize_rules' ),
 			)
 		);
+		register_setting(
+			'ageonce_group',
+			'ageonce_registration_enabled',
+			array(
+				'type'              => 'string',
+				'default'           => 'no',
+				'sanitize_callback' => function ( $value ) {
+					return in_array( $value, array( 'yes', 'no' ), true ) ? $value : 'no';
+				},
+			)
+		);
+		register_setting(
+			'ageonce_group',
+			'ageonce_registration_age',
+			array(
+				'type'              => 'string',
+				'default'           => '18',
+				'sanitize_callback' => function ( $value ) {
+					$age = (string) absint( $value );
+					return in_array( $age, array( '16', '18', '21' ), true ) ? $age : '18';
+				},
+			)
+		);
 	}
 
 	/**
@@ -450,11 +473,16 @@ class AgeOnce_Admin {
 		$client_id = isset( $parsed['ageonce_client_id'] ) ? sanitize_text_field( (string) $parsed['ageonce_client_id'] ) : '';
 		$client_secret = isset( $parsed['ageonce_client_secret'] ) ? sanitize_text_field( (string) $parsed['ageonce_client_secret'] ) : '';
 		$rules = isset( $parsed['ageonce_rules'] ) ? $this->sanitize_rules( $parsed['ageonce_rules'] ) : array();
+		$registration_enabled = isset( $parsed['ageonce_registration_enabled'] ) && $parsed['ageonce_registration_enabled'] === 'yes' ? 'yes' : 'no';
+		$registration_age_raw = isset( $parsed['ageonce_registration_age'] ) ? (string) absint( $parsed['ageonce_registration_age'] ) : '18';
+		$registration_age = in_array( $registration_age_raw, array( '16', '18', '21' ), true ) ? $registration_age_raw : '18';
 
 		update_option( 'ageonce_enabled', $enabled, false );
 		update_option( 'ageonce_client_id', $client_id, false );
 		update_option( 'ageonce_client_secret', $client_secret, false );
 		update_option( 'ageonce_rules', $rules, false );
+		update_option( 'ageonce_registration_enabled', $registration_enabled, false );
+		update_option( 'ageonce_registration_age', $registration_age, false );
 
 		if ( ! $this->is_connection_tested( $client_id, $client_secret ) ) {
 			delete_option( 'ageonce_connection_test_signature' );
@@ -476,11 +504,17 @@ class AgeOnce_Admin {
 		$client_id    = get_option( 'ageonce_client_id', '' );
 		$client_secret = get_option( 'ageonce_client_secret', '' );
 		$saved_rules   = (array) get_option( 'ageonce_rules', array() );
+		$registration_enabled = get_option( 'ageonce_registration_enabled', 'no' );
+		$registration_age     = (string) absint( get_option( 'ageonce_registration_age', '18' ) );
+		if ( ! in_array( $registration_age, array( '16', '18', '21' ), true ) ) {
+			$registration_age = '18';
+		}
 		$missing_credentials = ( trim( (string) $client_id ) === '' || trim( (string) $client_secret ) === '' );
 		$has_rules     = $this->has_configured_rules( $saved_rules );
 		$connection_tested = $this->is_connection_tested( $client_id, $client_secret );
 		$plugin_base = defined( 'AGEONCE_VERIFICATION_PLUGIN_FILE' ) ? AGEONCE_VERIFICATION_PLUGIN_FILE : dirname( __DIR__ ) . '/ageonce-verification.php';
 		$onboarding_image_url = plugins_url( 'assets/images/plan.png', $plugin_base );
+		$has_woocommerce = class_exists( 'WooCommerce' );
 
 		$all_post_types = get_post_types( array( 'public' => true ), 'objects' );
 		unset( $all_post_types['attachment'] );
@@ -620,11 +654,49 @@ class AgeOnce_Admin {
 											<span><?php esc_html_e( 'Enable Post/Page rules, open a restricted page in incognito, and confirm the age gate appears.', 'age-verification-with-ageonce' ); ?></span>
 										</div>
 									</div>
+									<div class="ageonce-next-test-item">
+										<span class="dashicons dashicons-admin-users"></span>
+										<div>
+											<b><?php esc_html_e( 'Store signup gate test', 'age-verification-with-ageonce' ); ?></b>
+											<span><?php esc_html_e( 'Optional: enable WooCommerce customer signup below, open My Account as a guest, and confirm the create-account button stays locked until age verification.', 'age-verification-with-ageonce' ); ?></span>
+										</div>
+									</div>
 								</div>
 								<a href="https://docs.ageonce.com/wordpress/installation#verify-installation" target="_blank" rel="noopener noreferrer" class="ageonce-inline-link"><?php esc_html_e( 'Open full testing guide', 'age-verification-with-ageonce' ); ?> ↗</a>
 							</div>
 						</div>
 					</div>
+
+					<?php if ( $has_woocommerce ) : ?>
+					<div class="ageonce-card">
+						<div class="ageonce-card-header ageonce-card-header--static">
+							<h2 class="ageonce-card-title"><?php esc_html_e( 'WooCommerce customer signup', 'age-verification-with-ageonce' ); ?></h2>
+						</div>
+						<div class="ageonce-card-body open">
+							<p class="ageonce-desc ageonce-desc--spaced-bottom"><?php esc_html_e( 'This controls store customer accounts on your WooCommerce My Account page — not your AgeOnce merchant account.', 'age-verification-with-ageonce' ); ?></p>
+							<div class="ageonce-form-group ageonce-form-group--lg-bottom">
+								<div class="ageonce-row-inline">
+									<input type="hidden" name="ageonce_registration_enabled" value="no">
+									<label class="ageonce-switch">
+										<input type="checkbox" name="ageonce_registration_enabled" value="yes" <?php checked( $registration_enabled, 'yes' ); ?>>
+										<span class="ageonce-slider"></span>
+									</label>
+									<span class="ageonce-label ageonce-label--inline"><?php esc_html_e( 'Require age verification before customers can sign up', 'age-verification-with-ageonce' ); ?></span>
+								</div>
+								<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'When enabled, guests must complete AgeOnce verification on the WooCommerce registration form before creating a store account. Off by default.', 'age-verification-with-ageonce' ); ?></p>
+							</div>
+							<div class="ageonce-form-group">
+								<label class="ageonce-label" for="ageonce_registration_age"><?php esc_html_e( 'Minimum age to create a store account', 'age-verification-with-ageonce' ); ?></label>
+								<select name="ageonce_registration_age" id="ageonce_registration_age" class="ageonce-input">
+									<option value="16" <?php selected( $registration_age, '16' ); ?>><?php esc_html_e( '16+', 'age-verification-with-ageonce' ); ?></option>
+									<option value="18" <?php selected( $registration_age, '18' ); ?>><?php esc_html_e( '18+', 'age-verification-with-ageonce' ); ?></option>
+									<option value="21" <?php selected( $registration_age, '21' ); ?>><?php esc_html_e( '21+', 'age-verification-with-ageonce' ); ?></option>
+								</select>
+								<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'Applies only when customer signup verification is enabled above.', 'age-verification-with-ageonce' ); ?></p>
+							</div>
+						</div>
+					</div>
+					<?php endif; ?>
 
 					<h2 class="ageonce-title ageonce-title--section"><?php esc_html_e( 'Content Rules', 'age-verification-with-ageonce' ); ?></h2>
 					<div class="ageonce-rules-guide">

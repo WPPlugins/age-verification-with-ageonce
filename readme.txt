@@ -4,16 +4,16 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.7
+Stable tag: 1.0.8
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Privacy-first age verification for WooCommerce — 16+, 18+, 21+ checks. Free for the first 100 verifications/month, no card. No IDs stored on-site.
+Privacy-first age verification for WooCommerce — checkout, signup & content (16+/18+/21+). Free for 100 verifications/month. No IDs on-site.
 
 == Description ==
 
-**Privacy-first age verification for WooCommerce and WordPress.** WooCommerce has no built-in official age gate — AgeOnce adds real checkout and content checks without archiving customer IDs or face images on your server. Your site keeps the verification outcome and an Audit ID. Start free with 100 verifications per month, no credit card required.
+**Privacy-first age verification for WooCommerce and WordPress.** WooCommerce has no built-in official age gate — AgeOnce adds real checks at checkout, optional customer signup on My Account, and restricted content, without archiving customer IDs or face images on your server. Your site keeps the verification outcome and an Audit ID. Start free with 100 verifications per month, no credit card required.
 
 **Full setup guide (video, install, free plan):** [WordPress age verification on AgeOnce.com](https://www.ageonce.com/wordpress-age-verification)
 
@@ -25,37 +25,40 @@ About 90 seconds: install, connect credentials, set product rules, verify at che
 
 Use it for alcohol, tobacco, vaping, cannabis, adult content, supplements, events, memberships, or any other WordPress content that should be shown only after age verification.
 
-Instead of relying on a simple "Are you 18?" popup, AgeOnce sends the visitor through a dedicated verification flow and then returns them to your store. The plugin can block WooCommerce checkout until verification is complete, protect selected posts or pages, and record verification details on WooCommerce orders.
+Instead of relying on a simple "Are you 18?" popup, AgeOnce sends the visitor through a dedicated verification flow and then returns them to your store. The plugin can block WooCommerce checkout until verification is complete, optionally require age verification before customers create a store account on My Account, protect selected posts or pages, and record verification details on WooCommerce orders and new customer accounts.
 
 Age assurance is now a legal requirement in many markets — the UK Online Safety Act, US state age-verification laws, the EU Digital Services Act, and FDA PACT rules for tobacco and vape all expect real checks rather than a self-declared age box. AgeOnce gives you a workflow you can show an auditor while keeping data collection to a minimum.
 
-You can start with the AgeOnce free plan. No credit card is required for the free tier, so you can install the plugin, connect your site, and test the full WooCommerce or content restriction flow before upgrading.
+You can start with the AgeOnce free plan. No credit card is required for the free tier, so you can install the plugin, connect your site, and test the full WooCommerce checkout, optional signup gate, or content restriction flow before upgrading.
 
 = Why stores use AgeOnce =
 
 * **Protect checkout for restricted products** - Require age verification only when the cart contains products or categories that need it.
+* **Optional store signup age gate** - Require age verification before guests can create a WooCommerce customer account on My Account (off by default; configurable 16+/18+/21+).
 * **Avoid blanket age gates** - Keep normal products and public content open while gating only the items that require verification.
 * **Support 16+, 18+, and 21+ rules** - Configure different minimum ages for different product categories, tags, posts, pages, or custom post types.
-* **Keep proof on WooCommerce orders** - Store the verification status, transaction ID, and timestamp with the order.
+* **Keep proof on orders and accounts** - Store verification status, transaction ID, and timestamp on WooCommerce orders (and on new customer accounts when signup verification is enabled).
 * **Start free** - Use the free AgeOnce plan to test real verification before moving to a paid plan.
-* **Use one verification flow across your site** - The same AgeOnce verification can unlock checkout and protected content.
+* **Use one verification flow across your site** - The same AgeOnce verification can unlock checkout, signup, and protected content for guests and logged-in visitors.
 * **Respect privacy** - The plugin only contacts AgeOnce when a visitor chooses to verify their age.
 
 = Features =
 
 * **WooCommerce checkout age gate** - Disable checkout until the customer completes age verification for restricted cart items.
+* **Optional WooCommerce customer signup age gate** - On My Account registration, block create-account until AgeOnce verification (disabled by default; choose 16+, 18+, or 21+).
 * **Product-level control** - Mark individual WooCommerce products as requiring age verification.
 * **Category and tag rules** - Protect products, posts, pages, and custom post types by taxonomy.
 * **Manual content locking** - Add an AgeOnce metabox to lock individual posts or pages regardless of taxonomy.
 * **Multiple age thresholds** - Configure 16+, 18+, and 21+ rules from the same settings screen.
-* **Order verification metadata** - Save verification status, transaction ID, and verification time on WooCommerce orders.
+* **Order and customer verification metadata** - Save verification status, transaction ID, and verification time on WooCommerce orders; when signup gating is on, also save verification meta on the new customer.
+* **Guest-friendly verification** - Keeps verification for guests after OAuth return via WooCommerce session and a short-lived cookie (24 hours).
 * **Secure OAuth flow** - Uses state/nonce checks and server-to-server token exchange with AgeOnce.
 * **Content protection without WooCommerce** - Gate posts, pages, and custom post types even if WooCommerce is not active.
 
 = Requirements =
 
 * WordPress 5.0 or higher
-* WooCommerce 5.0 or higher (for checkout protection)
+* WooCommerce 5.0 or higher (for checkout and customer signup protection)
 * AgeOnce account with OAuth credentials (Client ID and Client Secret)
 
 = Getting Started =
@@ -68,15 +71,16 @@ You can start with the AgeOnce free plan. No credit card is required for the fre
 6. Enter your Client ID and Client Secret in WordPress
 7. Click Test connection to confirm the OAuth setup
 8. Configure rules for WooCommerce products, categories, tags, posts, pages, or custom post types
-9. Save changes and run one checkout or restricted content test
+9. Optionally enable **WooCommerce customer signup** if you want age verification before store account creation
+10. Save changes and run one checkout, signup, or restricted content test
 
 Docs: [WordPress plugin documentation](https://docs.ageonce.com/wordpress). Plans: [AgeOnce pricing](https://www.ageonce.com/pricing). Product page: [wordpress-age-verification](https://www.ageonce.com/wordpress-age-verification).
 
 = Privacy =
 
-This plugin sends data to the AgeOnce service (app.ageonce.com, api.ageonce.com) only when a user explicitly starts age verification, such as clicking "Verify Age" at checkout or on restricted content. No tracking or data collection occurs without that user action.
+This plugin sends data to the AgeOnce service (app.ageonce.com, api.ageonce.com) only when a user explicitly starts age verification, such as clicking "Verify Age" at checkout, on the My Account registration form, or on restricted content. No tracking or data collection occurs without that user action.
 
-The plugin does not send WordPress account passwords to AgeOnce. It may store a verification flag in the WooCommerce session or a cookie, and it may store verification metadata on WooCommerce orders. See the [AgeOnce service](https://www.ageonce.com) for privacy and terms.
+The plugin does not send WordPress account passwords to AgeOnce. It may store a verification flag in the WooCommerce session or a cookie (about 24 hours), and it may store verification metadata on WooCommerce orders and, when signup verification is enabled, on new customer accounts. See the [AgeOnce service](https://www.ageonce.com) for privacy and terms.
 
 == External services ==
 
@@ -135,13 +139,17 @@ Yes. You can require age verification for individual products, selected product 
 
 Yes. If the cart contains a restricted product and the customer is not verified, the plugin shows an age verification prompt and prevents checkout until verification is complete.
 
+= Can I require age verification before customers create a store account? =
+
+Yes. In AgeOnce Settings, open **WooCommerce customer signup** and enable signup verification (off by default). Guests must complete AgeOnce verification on the My Account registration form before they can create a store account. You can choose a minimum age of 16+, 18+, or 21+.
+
 = Does it save verification proof on orders? =
 
 Yes. When checkout is completed after verification, the plugin can save the AgeOnce verification status, transaction ID, and timestamp on the WooCommerce order.
 
 = Does it work without WooCommerce? =
 
-The plugin loads without WooCommerce, but checkout protection requires WooCommerce. Content protection (posts, pages) works independently.
+The plugin loads without WooCommerce, but checkout and customer signup protection require WooCommerce. Content protection (posts, pages) works independently.
 
 = Can I restrict content by category? =
 
@@ -156,6 +164,11 @@ When a visitor clicks "Verify Age", the browser is redirected to AgeOnce with yo
 No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerce site, but requirements vary by country, state, product type, and business model. Review your local compliance requirements before selling age-restricted products.
 
 == Changelog ==
+
+= 1.0.8 =
+* Optional WooCommerce customer signup age gate (disabled by default): block store account creation on My Account until AgeOnce verification, with a configurable minimum age (16+/18+/21+).
+* Fix: keep age verification for guest visitors after OAuth return (always set verification cookie, start WooCommerce customer session when needed, and check session or cookie everywhere).
+* Readme: document checkout, optional signup gate, guest verification, and related FAQ.
 
 = 1.0.7 =
 * Readme: primary CTA to AgeOnce.com WordPress landing (setup video + free plan); clarify WooCommerce has no native age gate; FAQ for install guide; screenshots stay in the Screenshots section only. No code changes.
@@ -188,6 +201,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.8 =
+Optional WooCommerce customer signup age gate (off by default), plus more reliable guest verification after OAuth return. Enable signup under AgeOnce → WooCommerce customer signup.
 
 = 1.0.7 =
 Readme refresh: link to the AgeOnce WordPress setup page and FAQ updates. No code changes.

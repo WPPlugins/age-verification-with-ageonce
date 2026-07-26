@@ -94,12 +94,7 @@ class AgeOnce_Restrictions {
 			return;
 		}
 
-		$is_verified = false;
-		if ( AgeOnce_API::is_wc_verification_valid() ) {
-			$is_verified = true;
-		} elseif ( ! empty( $_COOKIE['ageonce_verified'] ) ) {
-			$is_verified = true;
-		}
+		$is_verified = AgeOnce_API::is_verified();
 		if ( $is_verified ) {
 			return;
 		}
@@ -125,12 +120,7 @@ class AgeOnce_Restrictions {
 	}
 
 	public function filter_content( $content ) {
-		$is_verified = false;
-		if ( AgeOnce_API::is_wc_verification_valid() ) {
-			$is_verified = true;
-		} elseif ( ! empty( $_COOKIE['ageonce_verified'] ) ) {
-			$is_verified = true;
-		}
+		$is_verified = AgeOnce_API::is_verified();
 		if ( $is_verified ) {
 			return $content;
 		}

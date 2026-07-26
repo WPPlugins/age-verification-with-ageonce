@@ -17,3 +17,5 @@ delete_option( 'ageonce_enabled' );
 delete_option( 'ageonce_client_id' );
 delete_option( 'ageonce_client_secret' );
 delete_option( 'ageonce_rules' );
+delete_option( 'ageonce_registration_enabled' );
+delete_option( 'ageonce_registration_age' );

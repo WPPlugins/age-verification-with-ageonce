@@ -2,8 +2,8 @@
 /**
  * Plugin Name: AgeOnce Verification
  * Plugin URI: https://www.ageonce.com/
- * Description: Age verification for WooCommerce checkout and restricted content, powered by secure AgeOnce verification.
- * Version: 1.0.7
+ * Description: Age verification for WooCommerce checkout, customer signup, and restricted content, powered by AgeOnce.
+ * Version: 1.0.8
  * Author: AgeOnce Team
  * Author URI: https://www.ageonce.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 define( 'AGEONCE_AUTH_URL', 'https://app.ageonce.com' );
 define( 'AGEONCE_API_URL', 'https://api.ageonce.com/api' );
 define( 'AGEONCE_CALLBACK_PARAM', 'ageonce_callback' );
-define( 'AGEONCE_VERIFICATION_VERSION', '1.0.7' );
+define( 'AGEONCE_VERIFICATION_VERSION', '1.0.8' );
 define( 'AGEONCE_VERIFICATION_PLUGIN_FILE', __FILE__ );
 
 class AgeOnce_Plugin {
@@ -36,6 +36,7 @@ class AgeOnce_Plugin {
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-admin.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-api.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-checkout.php';
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-registration.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-restrictions.php';
 	}
 
@@ -47,18 +48,17 @@ class AgeOnce_Plugin {
 
 		if ( class_exists( 'WooCommerce' ) ) {
 			new AgeOnce_Checkout();
+			new AgeOnce_Registration();
 		}
 
 		new AgeOnce_Restrictions();
 	}
 
 	/**
-	 * Clear ageonce_verified cookie on logout (used when WooCommerce is not active).
+	 * Clear ageonce_verified cookie on logout.
 	 */
 	public function clear_verification_cookie() {
-		if ( isset( $_COOKIE['ageonce_verified'] ) ) {
-			setcookie( 'ageonce_verified', '', time() - 3600, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
-		}
+		AgeOnce_API::clear_verification_cookie();
 	}
 
 	public function admin_styles( $hook ) {
