@@ -94,13 +94,13 @@ class AgeOnce_Restrictions {
 			return;
 		}
 
-		$is_verified = AgeOnce_API::is_verified();
-		if ( $is_verified ) {
+		$post_id = get_queried_object_id();
+		if ( ! $post_id ) {
 			return;
 		}
 
-		$post_id = get_queried_object_id();
-		if ( ! $post_id || self::get_required_age_for_content( $post_id ) <= 0 ) {
+		$required_age = self::get_required_age_for_content( $post_id );
+		if ( $required_age <= 0 || AgeOnce_API::is_verified( true, $required_age ) ) {
 			return;
 		}
 
@@ -120,23 +120,17 @@ class AgeOnce_Restrictions {
 	}
 
 	public function filter_content( $content ) {
-		$is_verified = AgeOnce_API::is_verified();
-		if ( $is_verified ) {
-			return $content;
-		}
-
 		global $post;
 		if ( ! $post ) {
 			return $content;
 		}
 
 		$required_age = self::get_required_age_for_content( $post->ID );
-
-		if ( $required_age > 0 ) {
-			return $this->get_gate_html( $required_age, $post->ID );
+		if ( $required_age <= 0 || AgeOnce_API::is_verified( true, $required_age ) ) {
+			return $content;
 		}
 
-		return $content;
+		return $this->get_gate_html( $required_age, $post->ID );
 	}
 
 	private function get_gate_html( $age, $post_id ) {
@@ -179,6 +173,8 @@ class AgeOnce_Restrictions {
 		$state_data = array(
 			'nonce' => wp_create_nonce( 'ageonce_auth' ),
 			'ret'   => $return_url,
+			'ctx'   => 'content',
+			'age'   => absint( $age ),
 		);
 		$state = AgeOnce_API::build_oauth_state( $state_data );
 

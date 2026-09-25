@@ -151,9 +151,15 @@ class AgeOnce_API {
 	 * @param bool $clear_expired Whether to clear stale WC session / cookie values.
 	 * @return bool
 	 */
-	public static function is_verified( $clear_expired = true ) {
-		if ( self::is_wc_verification_valid( $clear_expired ) ) {
+	public static function is_verified( $clear_expired = true, $required_age = 0 ) {
+		$required_age = absint( $required_age );
+
+		if ( self::is_user_verification_valid( 0, $required_age ) ) {
 			return true;
+		}
+
+		if ( self::is_wc_verification_valid( $clear_expired ) ) {
+			return self::session_meets_required_age( $required_age );
 		}
 
 		if ( ! self::is_verification_cookie_valid( $clear_expired ) ) {
@@ -175,7 +181,80 @@ class AgeOnce_API {
 			}
 		}
 
+		return self::session_meets_required_age( $required_age );
+	}
+
+	/**
+	 * Logged-in account verification. Uses the same user meta as customer signup.
+	 * Survives a new browser session. Logout does not delete it.
+	 *
+	 * @param int $user_id      User ID. 0 uses the current user.
+	 * @param int $required_age Minimum age. 0 accepts any stored verification.
+	 * @return bool
+	 */
+	public static function is_user_verification_valid( $user_id = 0, $required_age = 0 ) {
+		$user_id = absint( $user_id );
+		if ( $user_id <= 0 ) {
+			$user_id = get_current_user_id();
+		}
+		if ( $user_id <= 0 ) {
+			return false;
+		}
+		if ( get_user_meta( $user_id, '_ageonce_status', true ) !== 'verified' ) {
+			return false;
+		}
+
+		$required_age = absint( $required_age );
+		$stored_age   = absint( get_user_meta( $user_id, '_ageonce_required_age', true ) );
+		if ( $required_age > 0 && ( $stored_age <= 0 || $stored_age < $required_age ) ) {
+			return false;
+		}
+
 		return true;
+	}
+
+	/**
+	 * Transaction ID from the WooCommerce session, or from the logged-in user's stored verification.
+	 *
+	 * @return string
+	 */
+	public static function get_transaction_id() {
+		if ( function_exists( 'WC' ) && WC()->session ) {
+			$session_id = WC()->session->get( 'ageonce_transaction_id' );
+			if ( ! empty( $session_id ) ) {
+				return sanitize_text_field( (string) $session_id );
+			}
+		}
+
+		$user_id = get_current_user_id();
+		if ( $user_id > 0 ) {
+			$stored = get_user_meta( $user_id, '_ageonce_transaction_id', true );
+			if ( ! empty( $stored ) ) {
+				return sanitize_text_field( (string) $stored );
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * A stored session age of 0 means an older session that did not record a threshold.
+	 *
+	 * @param int $required_age Minimum age. 0 skips the check.
+	 * @return bool
+	 */
+	private static function session_meets_required_age( $required_age ) {
+		$required_age = absint( $required_age );
+		if ( $required_age <= 0 || ! function_exists( 'WC' ) || ! WC()->session ) {
+			return true;
+		}
+
+		$session_age = absint( WC()->session->get( 'ageonce_min_age' ) );
+		if ( $session_age <= 0 ) {
+			return true;
+		}
+
+		return $session_age >= $required_age;
 	}
 
 	/**
@@ -321,7 +400,7 @@ class AgeOnce_API {
 		}
 
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		$this->verify_with_server( $code, $redirect_to, $state_for_token );
+		$this->verify_with_server( $code, $redirect_to, $state_for_token, $state_data );
 	}
 
 	/**
@@ -465,7 +544,7 @@ class AgeOnce_API {
 		return '.ageonce-oauth-error{margin:1em;padding:12px 16px;border:1px solid #c3c4c7;background:#fcf0f1;color:#1d2327;font-size:14px;line-height:1.5;}';
 	}
 
-	private function verify_with_server( $code, $final_destination, $state ) {
+	private function verify_with_server( $code, $final_destination, $state, $state_data = array() ) {
 		$client_id     = get_option( 'ageonce_client_id' );
 		$client_secret = get_option( 'ageonce_client_secret' );
 		$api_host      = AGEONCE_API_URL;
@@ -529,19 +608,7 @@ class AgeOnce_API {
 
 		if ( isset( $data['access_token'] ) ) {
 			$this->log( 'Token received successfully' );
-
-			if ( function_exists( 'WC' ) && WC()->session ) {
-				self::ensure_wc_customer_session();
-				WC()->session->set( 'ageonce_verified', true );
-				if ( isset( $data['transaction_id'] ) ) {
-					WC()->session->set( 'ageonce_transaction_id', $data['transaction_id'] );
-				}
-				WC()->session->set( 'ageonce_timestamp', current_time( 'mysql' ) );
-			}
-
-			// Always set cookie so guests without a durable WC session stay verified after redirect.
-			self::set_verification_cookie();
-
+			$this->complete_verification( is_array( $data ) ? $data : array(), is_array( $state_data ) ? $state_data : array() );
 			$this->add_notice( __( 'Age verified successfully!', 'age-verification-with-ageonce' ), 'success' );
 
 			wp_safe_redirect( $final_destination );
@@ -551,6 +618,81 @@ class AgeOnce_API {
 		$this->log( 'Unknown response format' );
 		$this->add_notice( __( 'Unexpected error. Please try again.', 'age-verification-with-ageonce' ), 'error', 'unknown' );
 		$this->redirect_after_notice( $final_destination );
+	}
+
+	/**
+	 * Store a successful verification, then fire ageonce_verification_completed.
+	 *
+	 * Guests keep the existing 24-hour session and cookie. Logged-in users also keep
+	 * the result on their account. The action runs for guests with user_id 0.
+	 *
+	 * @param array $token_data Token response from AgeOnce.
+	 * @param array $state_data Decoded OAuth state (ret, ctx, age).
+	 */
+	private function complete_verification( array $token_data, array $state_data ) {
+		$min_age = isset( $state_data['age'] ) ? absint( $state_data['age'] ) : 18;
+		if ( $min_age < 1 || $min_age > 120 ) {
+			$min_age = 18;
+		}
+
+		$context = 'content';
+		if ( isset( $state_data['ctx'] ) && in_array( $state_data['ctx'], array( 'checkout', 'content', 'signup' ), true ) ) {
+			$context = $state_data['ctx'];
+		}
+
+		$tx_id       = isset( $token_data['transaction_id'] ) ? sanitize_text_field( (string) $token_data['transaction_id'] ) : '';
+		$user_id     = get_current_user_id();
+		$verified_at = time();
+		$verified_mysql = current_time( 'mysql' );
+
+		if ( function_exists( 'WC' ) && WC()->session ) {
+			self::ensure_wc_customer_session();
+			$stored_age = absint( WC()->session->get( 'ageonce_min_age' ) );
+			WC()->session->set( 'ageonce_verified', true );
+			WC()->session->set( 'ageonce_min_age', max( $stored_age, $min_age ) );
+			if ( $tx_id !== '' ) {
+				WC()->session->set( 'ageonce_transaction_id', $tx_id );
+			}
+			WC()->session->set( 'ageonce_timestamp', $verified_mysql );
+		}
+
+		// Always set cookie so guests without a durable WC session stay verified after redirect.
+		self::set_verification_cookie();
+
+		if ( $user_id > 0 ) {
+			$stored_age = absint( get_user_meta( $user_id, '_ageonce_required_age', true ) );
+			update_user_meta( $user_id, '_ageonce_status', 'verified' );
+			update_user_meta( $user_id, '_ageonce_required_age', max( $stored_age, $min_age ) );
+			update_user_meta( $user_id, '_ageonce_timestamp', $verified_mysql );
+			if ( $tx_id !== '' ) {
+				update_user_meta( $user_id, '_ageonce_transaction_id', $tx_id );
+			}
+		}
+
+		/**
+		 * Fires after AgeOnce confirms a successful age verification on this site.
+		 *
+		 * Runs during the OAuth callback, before checkout payment. user_id is 0 when the
+		 * visitor is not logged in. Do not use this action to grant paid membership access.
+		 *
+		 * @param array $verification {
+		 *     @type int    $user_id        WordPress user ID, or 0 for a guest.
+		 *     @type string $transaction_id AgeOnce audit / transaction ID. Empty if not returned.
+		 *     @type int    $min_age        Age threshold that was requested and passed.
+		 *     @type string $context        checkout|content|signup.
+		 *     @type int    $verified_at    Unix timestamp (UTC).
+		 * }
+		 */
+		do_action(
+			'ageonce_verification_completed',
+			array(
+				'user_id'        => $user_id,
+				'transaction_id' => $tx_id,
+				'min_age'        => $min_age,
+				'context'        => $context,
+				'verified_at'    => $verified_at,
+			)
+		);
 	}
 
 	private function log( $message ) {

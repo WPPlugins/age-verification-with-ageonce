@@ -72,7 +72,7 @@ class AgeOnce_Registration {
 		if ( ! self::is_feature_enabled() || ! $this->is_registration_context() ) {
 			return false;
 		}
-		return ! AgeOnce_API::is_verified();
+		return ! AgeOnce_API::is_verified( true, self::get_required_age() );
 	}
 
 	/**
@@ -141,7 +141,7 @@ class AgeOnce_Registration {
 		}
 
 		$required_age = self::get_required_age();
-		$is_verified  = AgeOnce_API::is_verified();
+		$is_verified  = AgeOnce_API::is_verified( true, $required_age );
 
 		if ( $is_verified ) {
 			?>
@@ -159,6 +159,8 @@ class AgeOnce_Registration {
 		$state_data = array(
 			'nonce' => wp_create_nonce( 'ageonce_auth' ),
 			'ret'   => $return_url,
+			'ctx'   => 'signup',
+			'age'   => $required_age,
 		);
 		$state = AgeOnce_API::build_oauth_state( $state_data );
 
@@ -219,7 +221,7 @@ class AgeOnce_Registration {
 			$validation_error = new WP_Error();
 		}
 
-		if ( ! AgeOnce_API::is_verified() ) {
+		if ( ! AgeOnce_API::is_verified( true, self::get_required_age() ) ) {
 			$validation_error->add(
 				'ageonce_registration_unverified',
 				__( 'Please verify your age before creating a store account.', 'age-verification-with-ageonce' )
@@ -239,7 +241,7 @@ class AgeOnce_Registration {
 		if ( $customer_id <= 0 ) {
 			return;
 		}
-		if ( ! AgeOnce_API::is_verified() ) {
+		if ( ! AgeOnce_API::is_verified( true, self::get_required_age() ) ) {
 			return;
 		}
 
