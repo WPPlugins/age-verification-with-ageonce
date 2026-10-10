@@ -13,6 +13,13 @@ class AgeOnce_API {
 
 	public function __construct() {
 		add_action( 'init', array( $this, 'maybe_handle_native_callback' ), 5 );
+		add_action( 'init', array( $this, 'register_verification_cache_bypass' ), 20 );
+		// admin-post.php is not stored by page caches. Guests use the nopriv hook.
+		add_action( 'admin_post_' . AGEONCE_CALLBACK_PARAM, array( $this, 'handle_callback' ) );
+		add_action( 'admin_post_nopriv_' . AGEONCE_CALLBACK_PARAM, array( $this, 'handle_callback' ) );
+		add_filter( 'rocket_cache_reject_cookies', array( $this, 'add_verification_cache_cookie' ) );
+		add_filter( 'litespeed_vary_cookies', array( $this, 'add_verification_cache_cookie' ) );
+		add_filter( 'sgo_bypass_cookies', array( $this, 'add_verification_cache_cookie' ) );
 		add_action( 'wp_body_open', array( $this, 'output_front_error_banner' ), 5 );
 		add_action( 'wp_footer', array( $this, 'output_front_error_banner' ), 1 );
 		if ( class_exists( 'WooCommerce' ) ) {
@@ -21,12 +28,40 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * Redirect URI for OAuth. Works with or without WooCommerce.
+	 * Redirect URI for OAuth. Uses admin-post.php so a full-page cache cannot
+	 * swallow the return. The old homepage callback still works for links already in flight.
 	 *
 	 * @return string
 	 */
 	public static function get_redirect_uri() {
-		return add_query_arg( AGEONCE_CALLBACK_PARAM, '1', home_url( '/' ) );
+		return add_query_arg( 'action', AGEONCE_CALLBACK_PARAM, admin_url( 'admin-post.php' ) );
+	}
+
+	/**
+	 * Ask page caches not to serve a stored page once this browser is verified.
+	 * Otherwise the article HTML saved before verification still shows the gate.
+	 *
+	 * @param string[] $cookies Cookie names already excluded or varied.
+	 * @return string[]
+	 */
+	public function add_verification_cache_cookie( $cookies ) {
+		if ( ! is_array( $cookies ) ) {
+			$cookies = array();
+		}
+		if ( ! in_array( 'ageonce_verified', $cookies, true ) ) {
+			$cookies[] = 'ageonce_verified';
+		}
+		return $cookies;
+	}
+
+	/**
+	 * Tell WP Super Cache that a browser with ageonce_verified must not get a stored page.
+	 * Does not rewrite .htaccess. Expert mode picks the cookie up the next time its rules are saved.
+	 */
+	public function register_verification_cache_bypass() {
+		if ( has_action( 'wpsc_add_cookie' ) ) {
+			do_action( 'wpsc_add_cookie', 'ageonce_verified' );
+		}
 	}
 
 	/**

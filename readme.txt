@@ -4,7 +4,7 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.9
+Stable tag: 1.0.10
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -169,6 +169,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.10 =
+* Return AgeOnce visitors to admin-post.php instead of the homepage, so a full-page cache cannot skip the code exchange. Visitors who already verified are not served that cached page. The previous homepage callback still completes links that were already opened.
+
 = 1.0.9 =
 * Add the `ageonce_verification_completed` action after a successful verification, including the WordPress user ID when the visitor is logged in.
 * Store verification on the logged-in WordPress user so a later checkout, signup, or content view for the same age does not require another check.
@@ -210,6 +213,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.10 =
+AgeOnce now returns visitors to a service URL that page caches do not store. Add that Redirect URI in the AgeOnce dashboard if it is not there yet. The old homepage callback still works.
 
 = 1.0.9 =
 Adds a developer action after successful verification and keeps verification on logged-in WordPress users.
