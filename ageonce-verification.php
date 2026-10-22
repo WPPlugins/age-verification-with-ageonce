@@ -3,7 +3,7 @@
  * Plugin Name: AgeOnce Verification
  * Plugin URI: https://www.ageonce.com/
  * Description: Age verification for WooCommerce checkout, customer signup, and restricted content, powered by AgeOnce.
- * Version: 1.0.10
+ * Version: 1.0.11
  * Author: AgeOnce Team
  * Author URI: https://www.ageonce.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 define( 'AGEONCE_AUTH_URL', 'https://app.ageonce.com' );
 define( 'AGEONCE_API_URL', 'https://api.ageonce.com/api' );
 define( 'AGEONCE_CALLBACK_PARAM', 'ageonce_callback' );
-define( 'AGEONCE_VERIFICATION_VERSION', '1.0.10' );
+define( 'AGEONCE_VERIFICATION_VERSION', '1.0.11' );
 define( 'AGEONCE_VERIFICATION_PLUGIN_FILE', __FILE__ );
 
 class AgeOnce_Plugin {
@@ -41,7 +41,7 @@ class AgeOnce_Plugin {
 	}
 
 	public function init() {
-		add_action( 'wp_logout', array( $this, 'clear_verification_cookie' ) );
+		add_action( 'wp_logout', array( $this, 'clear_local_pass_on_logout' ) );
 
 		new AgeOnce_Admin();
 		new AgeOnce_API();
@@ -55,10 +55,12 @@ class AgeOnce_Plugin {
 	}
 
 	/**
-	 * Clear ageonce_verified cookie on logout.
+	 * Clear the local 24-hour pass on logout (cookie, session, user timestamp).
+	 *
+	 * @param int $user_id User who is logging out.
 	 */
-	public function clear_verification_cookie() {
-		AgeOnce_API::clear_verification_cookie();
+	public function clear_local_pass_on_logout( $user_id = 0 ) {
+		AgeOnce_API::clear_local_pass_on_logout( $user_id );
 	}
 
 	public function admin_styles( $hook ) {

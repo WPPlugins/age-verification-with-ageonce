@@ -4,7 +4,7 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.10
+Stable tag: 1.0.11
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -51,7 +51,7 @@ You can start with the AgeOnce free plan. No credit card is required for the fre
 * **Manual content locking** - Add an AgeOnce metabox to lock individual posts or pages regardless of taxonomy.
 * **Multiple age thresholds** - Configure 16+, 18+, and 21+ rules from the same settings screen.
 * **Order and customer verification metadata** - Save verification status, transaction ID, and verification time on WooCommerce orders; when signup gating is on, also save verification meta on the new customer.
-* **Guest-friendly verification** - Keeps verification for guests after OAuth return via WooCommerce session and a short-lived cookie (24 hours).
+* **24-hour local pass** - Guests and logged-in customers stay verified for 24 hours after a successful check, on checkout, signup, and restricted content. Logout ends that pass immediately. The account still remembers the age that was passed, so 18+ does not unlock a 21+ rule. After 24 hours or logout they click Verify Age again (AgeOnce SSO if they already have an AgeOnce account).
 * **Secure OAuth flow** - Uses state/nonce checks and server-to-server token exchange with AgeOnce.
 * **Content protection without WooCommerce** - Gate posts, pages, and custom post types even if WooCommerce is not active.
 
@@ -80,7 +80,7 @@ Docs: [WordPress plugin documentation](https://docs.ageonce.com/wordpress). Plan
 
 This plugin sends data to the AgeOnce service (app.ageonce.com, api.ageonce.com) only when a user explicitly starts age verification, such as clicking "Verify Age" at checkout, on the My Account registration form, or on restricted content. No tracking or data collection occurs without that user action.
 
-The plugin does not send WordPress account passwords to AgeOnce. It may store a verification flag in the WooCommerce session or a cookie (about 24 hours), and it may store verification metadata on WooCommerce orders and on WordPress users (logged-in verification, and new customer accounts when signup verification is enabled). See the [AgeOnce service](https://www.ageonce.com) for privacy and terms.
+The plugin does not send WordPress account passwords to AgeOnce. It may store a verification flag in the WooCommerce session or a cookie (24 hours), and it may store verification metadata on WooCommerce orders and on WordPress users (logged-in verification, and new customer accounts when signup verification is enabled). A logged-in pass also expires after 24 hours or on logout; stored user meta only remembers the age threshold that was already passed. See the [AgeOnce service](https://www.ageonce.com) for privacy and terms.
 
 == External services ==
 
@@ -163,11 +163,19 @@ Yes. In Content Rules, expand a post type (e.g., Posts) and select categories/ta
 
 When a visitor clicks "Verify Age", the browser is redirected to AgeOnce with your OAuth client ID, redirect URI, state value, and required minimum age. After verification, the plugin exchanges the returned authorization code with AgeOnce through a server-to-server API request.
 
+= How long does a verification last? =
+
+24 hours for guests and for logged-in WordPress users, on checkout, signup, and restricted content. Logout ends the local pass immediately (cookie, session, and the account timestamp). After that they click Verify Age again. AgeOnce can complete that return visit with SSO when the customer already has an AgeOnce account. The plugin still remembers whether the account previously passed 18+ or 21+, so a lower age does not satisfy a higher rule.
+
 = Does this replace legal advice? =
 
 No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerce site, but requirements vary by country, state, product type, and business model. Review your local compliance requirements before selling age-restricted products.
 
 == Changelog ==
+
+= 1.0.11 =
+* WooCommerce Checkout Block: show the age gate above Place order, keep the button locked until verification, and reject unverified Store API checkout requests.
+* Logged-in verification now expires after 24 hours, same as the guest cookie, on checkout, signup, and restricted content. Logout clears the local pass timestamp. User meta still stores the age that was passed so 18+ does not satisfy 21+.
 
 = 1.0.10 =
 * Return AgeOnce visitors to admin-post.php instead of the homepage, so a full-page cache cannot skip the code exchange. Visitors who already verified are not served that cached page. The previous homepage callback still completes links that were already opened.
@@ -213,6 +221,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.11 =
+Adds Checkout Block support. Logged-in age verification now lasts 24 hours (same as guests), then Verify Age is required again.
 
 = 1.0.10 =
 AgeOnce now returns visitors to a service URL that page caches do not store. Add that Redirect URI in the AgeOnce dashboard if it is not there yet. The old homepage callback still works.

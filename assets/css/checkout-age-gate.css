@@ -4,11 +4,22 @@
  */
 
 body.ageonce-checkout-requires-verification #place_order,
-body.ageonce-checkout-requires-verification .place-order button {
+body.ageonce-checkout-requires-verification .place-order button,
+body.ageonce-checkout-requires-verification .wc-block-components-checkout-place-order-button {
 	opacity: 0.4 !important;
 	pointer-events: none !important;
 	cursor: not-allowed !important;
 	background-color: #ccc !important;
+}
+
+body.ageonce-checkout-requires-verification .wc-block-components-express-payment {
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+.wc-block-checkout .ageonce-gate-container,
+.wc-block-checkout .ageonce-checkout-verified {
+	margin: 16px 0 24px;
 }
 
 .ageonce-gate-container {

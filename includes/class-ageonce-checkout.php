@@ -8,21 +8,13 @@ class AgeOnce_Checkout {
 		add_filter( 'body_class', array( $this, 'checkout_body_class' ) );
 		add_action( 'woocommerce_checkout_process', array( $this, 'intercept_checkout' ) );
 		add_action( 'woocommerce_review_order_before_submit', array( $this, 'render_age_gate_area' ), 10 );
+		add_filter( 'render_block_woocommerce/checkout-actions-block', array( $this, 'inject_checkout_block_age_gate' ) );
+		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( $this, 'intercept_store_api_checkout' ), 10, 2 );
+		add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'add_verification_to_store_api_order' ), 20 );
 		add_action( 'woocommerce_checkout_create_order', array( $this, 'add_verification_to_order_object' ), 20, 2 );
 		add_action( 'woocommerce_checkout_update_order_meta', array( $this, 'save_order_meta_legacy' ) );
 		add_action( 'add_meta_boxes', array( $this, 'add_order_meta_box' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_order_edit_assets' ) );
-		add_action( 'wp_logout', array( $this, 'clear_verification_on_logout' ) );
-	}
-
-	public function clear_verification_on_logout() {
-		if ( isset( WC()->session ) ) {
-			WC()->session->set( 'ageonce_verified', false );
-			WC()->session->set( 'ageonce_transaction_id', null );
-			WC()->session->set( 'ageonce_timestamp', null );
-			WC()->session->set( 'ageonce_min_age', null );
-		}
-		AgeOnce_API::clear_verification_cookie();
 	}
 
 	/**
@@ -65,7 +57,7 @@ class AgeOnce_Checkout {
 	}
 
 	/**
-	 * Enqueue checkout CSS when cart requires age verification; JS only until user is verified.
+	 * Enqueue checkout CSS/JS when cart requires age verification (classic and Checkout Block).
 	 */
 	public function enqueue_checkout_assets() {
 		if ( ! $this->checkout_has_age_restricted_cart() ) {
@@ -82,24 +74,28 @@ class AgeOnce_Checkout {
 			$version
 		);
 
-		if ( ! $this->checkout_place_order_locked() ) {
-			return;
+		$script_deps = array( 'jquery' );
+		if ( wp_script_is( 'wp-data', 'registered' ) ) {
+			$script_deps[] = 'wp-data';
 		}
 
 		wp_enqueue_script(
 			'ageonce-checkout-age-gate',
 			plugins_url( 'assets/js/checkout-age-gate.js', $base ),
-			array( 'jquery' ),
+			$script_deps,
 			$version,
 			true
 		);
 
-		wp_localize_script(
+		$checkout_data = array(
+			'disableButtonTitle'   => __( 'Please verify your age above', 'age-verification-with-ageonce' ),
+			'gateHtml'             => $this->get_age_gate_html(),
+			'requiresVerification' => $this->checkout_place_order_locked(),
+		);
+		wp_add_inline_script(
 			'ageonce-checkout-age-gate',
-			'ageonceCheckout',
-			array(
-				'disableButtonTitle' => __( 'Please verify your age above', 'age-verification-with-ageonce' ),
-			)
+			'window.ageonceCheckout = ' . wp_json_encode( $checkout_data ) . ';',
+			'before'
 		);
 	}
 
@@ -144,16 +140,48 @@ class AgeOnce_Checkout {
 	}
 
 	public function render_age_gate_area() {
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML is escaped in get_age_gate_html().
+		echo $this->get_age_gate_html();
+	}
+
+	/**
+	 * Inject the age gate above Place order on WooCommerce Checkout Block.
+	 * React hydration may replace this markup; checkout-age-gate.js re-inserts it if missing.
+	 *
+	 * @param string $block_content Inner block HTML.
+	 * @return string
+	 */
+	public function inject_checkout_block_age_gate( $block_content ) {
+		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+			return $block_content;
+		}
+
+		$gate_html = $this->get_age_gate_html();
+		if ( $gate_html === '' ) {
+			return $block_content;
+		}
+
+		return $gate_html . $block_content;
+	}
+
+	/**
+	 * Markup for the checkout age gate or the verified notice.
+	 *
+	 * @return string
+	 */
+	private function get_age_gate_html() {
 		if ( 'yes' !== get_option( 'ageonce_enabled' ) ) {
-			return;
+			return '';
 		}
 
 		$required_age = $this->get_cart_required_age();
 		if ( $required_age === 0 ) {
-			return;
+			return '';
 		}
 
 		$is_verified = AgeOnce_API::is_verified( true, $required_age );
+
+		ob_start();
 
 		if ( $is_verified ) {
 			?>
@@ -164,7 +192,7 @@ class AgeOnce_Checkout {
 				</span>
 			</div>
 			<?php
-			return;
+			return (string) ob_get_clean();
 		}
 
 		$state_data = array(
@@ -175,8 +203,8 @@ class AgeOnce_Checkout {
 		);
 		$state = AgeOnce_API::build_oauth_state( $state_data );
 
-		$auth_host     = AGEONCE_AUTH_URL;
-		$client_id     = get_option( 'ageonce_client_id' );
+		$auth_host    = AGEONCE_AUTH_URL;
+		$client_id    = get_option( 'ageonce_client_id' );
 		$redirect_uri = AgeOnce_API::get_redirect_uri();
 
 		$oauth_url = add_query_arg( array(
@@ -216,6 +244,56 @@ class AgeOnce_Checkout {
 			</div>
 		</div>
 		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Block Store API / Checkout Block place-order until age verification is complete.
+	 *
+	 * @param WC_Order        $order   Order being built.
+	 * @param WP_REST_Request $request Checkout request.
+	 * @throws \Automattic\WooCommerce\StoreApi\Exceptions\RouteException When verification is required.
+	 */
+	public function intercept_store_api_checkout( $order, $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
+		if ( 'yes' !== get_option( 'ageonce_enabled' ) ) {
+			return;
+		}
+
+		$required_age = $this->get_cart_required_age();
+		if ( $required_age === 0 ) {
+			return;
+		}
+
+		if ( AgeOnce_API::is_verified( true, $required_age ) ) {
+			if ( $order instanceof WC_Order ) {
+				$this->apply_verification_meta( $order );
+			}
+			return;
+		}
+
+		if ( class_exists( '\Automattic\WooCommerce\StoreApi\Exceptions\RouteException' ) ) {
+			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+				'ageonce_unverified',
+				esc_html__( 'Please verify your age to proceed.', 'age-verification-with-ageonce' ),
+				403
+			);
+		}
+	}
+
+	/**
+	 * Persist verification onto a Checkout Block order after Store API validation.
+	 *
+	 * @param WC_Order $order Order about to be paid.
+	 */
+	public function add_verification_to_store_api_order( $order ) {
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
+		if ( ! AgeOnce_API::is_verified( true, $this->get_cart_required_age() ) ) {
+			return;
+		}
+		$this->apply_verification_meta( $order );
+		$order->save();
 	}
 
 	public function intercept_checkout() {

@@ -3,6 +3,12 @@ defined( 'ABSPATH' ) || exit;
 
 class AgeOnce_API {
 
+	/**
+	 * How long a local checkout/content pass lasts after a successful check (guest cookie, WC session, logged-in user).
+	 * User meta still remembers the age that was passed so an 18+ check does not satisfy a 21+ rule after refresh.
+	 */
+	const VERIFICATION_TTL = DAY_IN_SECONDS;
+
 	/** @var string|null Whitelist key for ?ageonce_err= when WooCommerce notices are unavailable. */
 	private $pending_front_error_code = null;
 
@@ -151,25 +157,7 @@ class AgeOnce_API {
 		}
 
 		$raw_timestamp = WC()->session->get( 'ageonce_timestamp' );
-		if ( empty( $raw_timestamp ) ) {
-			if ( $clear_expired ) {
-				WC()->session->set( 'ageonce_verified', false );
-				WC()->session->set( 'ageonce_transaction_id', null );
-			}
-			return false;
-		}
-
-		$timestamp = is_numeric( $raw_timestamp ) ? (int) $raw_timestamp : strtotime( (string) $raw_timestamp );
-		if ( ! $timestamp ) {
-			if ( $clear_expired ) {
-				WC()->session->set( 'ageonce_verified', false );
-				WC()->session->set( 'ageonce_transaction_id', null );
-				WC()->session->set( 'ageonce_timestamp', null );
-			}
-			return false;
-		}
-
-		$is_valid = ( time() - $timestamp ) <= DAY_IN_SECONDS;
+		$is_valid      = self::is_timestamp_within_ttl( $raw_timestamp );
 		if ( ! $is_valid && $clear_expired ) {
 			WC()->session->set( 'ageonce_verified', false );
 			WC()->session->set( 'ageonce_transaction_id', null );
@@ -220,8 +208,9 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * Logged-in account verification. Uses the same user meta as customer signup.
-	 * Survives a new browser session. Logout does not delete it.
+	 * Logged-in account verification. User meta remembers the age that was passed
+	 * (_ageonce_status / _ageonce_required_age). The local pass clock is
+	 * _ageonce_timestamp and expires after VERIFICATION_TTL, or on logout.
 	 *
 	 * @param int $user_id      User ID. 0 uses the current user.
 	 * @param int $required_age Minimum age. 0 accepts any stored verification.
@@ -245,7 +234,31 @@ class AgeOnce_API {
 			return false;
 		}
 
-		return true;
+		return self::is_timestamp_within_ttl( get_user_meta( $user_id, '_ageonce_timestamp', true ) );
+	}
+
+	/**
+	 * True when a stored verification time is still inside the 24-hour local pass.
+	 *
+	 * @param mixed $raw_timestamp Unix timestamp or MySQL datetime.
+	 * @return bool
+	 */
+	private static function is_timestamp_within_ttl( $raw_timestamp ) {
+		if ( $raw_timestamp === null || $raw_timestamp === '' || $raw_timestamp === false ) {
+			return false;
+		}
+
+		if ( is_numeric( $raw_timestamp ) ) {
+			$timestamp = (int) $raw_timestamp;
+		} else {
+			$timestamp = (int) mysql2date( 'U', (string) $raw_timestamp, false );
+		}
+
+		if ( $timestamp <= 0 ) {
+			return false;
+		}
+
+		return ( time() - $timestamp ) <= self::VERIFICATION_TTL;
 	}
 
 	/**
@@ -339,7 +352,11 @@ class AgeOnce_API {
 		$raw = sanitize_text_field( wp_unslash( (string) $_COOKIE['ageonce_verified'] ) );
 
 		if ( $raw === '1' ) {
-			return true;
+			// Legacy cookie with no timestamp cannot prove a 24-hour window.
+			if ( $clear_expired ) {
+				self::clear_verification_cookie();
+			}
+			return false;
 		}
 
 		if ( ! ctype_digit( $raw ) ) {
@@ -349,8 +366,7 @@ class AgeOnce_API {
 			return false;
 		}
 
-		$timestamp = (int) $raw;
-		$is_valid  = ( time() - $timestamp ) <= DAY_IN_SECONDS;
+		$is_valid = self::is_timestamp_within_ttl( (int) $raw );
 		if ( ! $is_valid && $clear_expired ) {
 			self::clear_verification_cookie();
 		}
@@ -363,7 +379,7 @@ class AgeOnce_API {
 	 */
 	public static function set_verification_cookie() {
 		$now    = time();
-		$expire = $now + DAY_IN_SECONDS;
+		$expire = $now + self::VERIFICATION_TTL;
 		setcookie( 'ageonce_verified', (string) $now, $expire, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
 		$_COOKIE['ageonce_verified'] = (string) $now;
 	}
@@ -374,6 +390,32 @@ class AgeOnce_API {
 	public static function clear_verification_cookie() {
 		setcookie( 'ageonce_verified', '', time() - HOUR_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
 		unset( $_COOKIE['ageonce_verified'] );
+	}
+
+	/**
+	 * End the local 24-hour pass on logout: cookie, WooCommerce session, and
+	 * _ageonce_timestamp. Status and required age stay on the account so 18+
+	 * still does not satisfy 21+ after they verify again.
+	 *
+	 * @param int $user_id User who is logging out. wp_logout passes this from WP 5.5+.
+	 */
+	public static function clear_local_pass_on_logout( $user_id = 0 ) {
+		self::clear_verification_cookie();
+
+		if ( function_exists( 'WC' ) && WC()->session ) {
+			WC()->session->set( 'ageonce_verified', false );
+			WC()->session->set( 'ageonce_transaction_id', null );
+			WC()->session->set( 'ageonce_timestamp', null );
+			WC()->session->set( 'ageonce_min_age', null );
+		}
+
+		$user_id = absint( $user_id );
+		if ( $user_id <= 0 ) {
+			$user_id = get_current_user_id();
+		}
+		if ( $user_id > 0 ) {
+			delete_user_meta( $user_id, '_ageonce_timestamp' );
+		}
 	}
 
 	/**
