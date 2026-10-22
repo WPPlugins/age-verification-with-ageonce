@@ -99,6 +99,10 @@ class AgeOnce_Restrictions {
 			return;
 		}
 
+		if ( ! self::should_replace_front_content( $post_id ) ) {
+			return;
+		}
+
 		$required_age = self::get_required_age_for_content( $post_id );
 		if ( $required_age <= 0 || AgeOnce_API::is_verified( true, $required_age ) ) {
 			return;
@@ -119,9 +123,34 @@ class AgeOnce_Restrictions {
 		return self::get_required_age_for_content( $product_id ) > 0;
 	}
 
+	/**
+	 * WooCommerce product pages stay visible by default. Product rules still
+	 * require Verify Age at checkout. Posts and pages keep the content gate.
+	 *
+	 * @param int $post_id Post or product ID.
+	 * @return bool
+	 */
+	public static function should_replace_front_content( $post_id ) {
+		$post_id = absint( $post_id );
+		if ( $post_id <= 0 ) {
+			return false;
+		}
+
+		if ( get_post_type( $post_id ) !== 'product' ) {
+			return true;
+		}
+
+		$rules = (array) get_option( 'ageonce_rules', array() );
+		return isset( $rules['product']['gate_product_pages'] ) && $rules['product']['gate_product_pages'] === 'yes';
+	}
+
 	public function filter_content( $content ) {
 		global $post;
 		if ( ! $post ) {
+			return $content;
+		}
+
+		if ( ! self::should_replace_front_content( $post->ID ) ) {
 			return $content;
 		}
 
@@ -235,7 +264,7 @@ class AgeOnce_Restrictions {
 			'id'          => '_ageonce_restricted',
 			'label'       => __( 'Age Verification Required', 'age-verification-with-ageonce' ),
 			'desc_tip'    => true,
-			'description' => __( 'Enforce verification for this item.', 'age-verification-with-ageonce' ),
+			'description' => __( 'Require age verification at checkout for this item.', 'age-verification-with-ageonce' ),
 		) );
 		echo '</div>';
 	}

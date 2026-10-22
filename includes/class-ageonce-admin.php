@@ -169,6 +169,9 @@ class AgeOnce_Admin {
 			if ( isset( $data['manual_lock_enabled'] ) ) {
 				$out[ $pt ]['manual_lock_enabled'] = ( $data['manual_lock_enabled'] === 'yes' ) ? 'yes' : 'no';
 			}
+			if ( $pt === 'product' ) {
+				$out[ $pt ]['gate_product_pages'] = ( isset( $data['gate_product_pages'] ) && $data['gate_product_pages'] === 'yes' ) ? 'yes' : 'no';
+			}
 			if ( isset( $data['enabled_ages'] ) && is_array( $data['enabled_ages'] ) ) {
 				$clean_ages = array();
 				foreach ( $data['enabled_ages'] as $a ) {
@@ -702,7 +705,7 @@ class AgeOnce_Admin {
 					<div class="ageonce-rules-guide">
 						<div>
 							<strong><?php esc_html_e( 'Choose what should require age verification', 'age-verification-with-ageonce' ); ?></strong>
-							<p><?php esc_html_e( 'Start with categories or tags for the simplest setup. Use advanced taxonomies only when you need tighter control.', 'age-verification-with-ageonce' ); ?></p>
+							<p><?php esc_html_e( 'Start with categories or tags for the simplest setup. Product rules apply at checkout; posts and pages use the content gate. Use advanced taxonomies only when you need tighter control.', 'age-verification-with-ageonce' ); ?></p>
 						</div>
 						<ol>
 							<li><?php esc_html_e( 'Turn on a content type', 'age-verification-with-ageonce' ); ?></li>
@@ -744,6 +747,20 @@ class AgeOnce_Admin {
 							</div>
 
 							<div class="ageonce-card-body <?php echo $is_enabled ? 'open' : ''; ?>" id="body-<?php echo esc_attr( $pt_slug ); ?>">
+
+								<?php if ( $pt_slug === 'product' ) : ?>
+								<div class="ageonce-form-group ageonce-form-group--mb">
+									<p class="ageonce-desc"><?php esc_html_e( 'Product rules choose which items require Verify Age at checkout. Product pages stay visible unless you turn on the option below.', 'age-verification-with-ageonce' ); ?></p>
+									<input type="hidden" name="ageonce_rules[<?php echo esc_attr( $pt_slug ); ?>][gate_product_pages]" value="no">
+									<label class="ageonce-toggle-label" title="<?php esc_attr_e( 'Replace the product description with the age gate until the visitor is verified.', 'age-verification-with-ageonce' ); ?>">
+										<input type="checkbox" name="ageonce_rules[<?php echo esc_attr( $pt_slug ); ?>][gate_product_pages]" value="yes"
+											class="ageonce-checkbox-inline"
+											<?php checked( isset( $saved_rules[ $pt_slug ]['gate_product_pages'] ) ? $saved_rules[ $pt_slug ]['gate_product_pages'] : '', 'yes' ); ?>>
+										<?php esc_html_e( 'Also hide product descriptions until verified', 'age-verification-with-ageonce' ); ?>
+									</label>
+									<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'Off by default. Use this only when the product page itself should be blocked, not just checkout.', 'age-verification-with-ageonce' ); ?></p>
+								</div>
+								<?php endif; ?>
 
 								<div class="ageonce-form-group ageonce-form-group--mb">
 									<label class="ageonce-toggle-label" title="<?php esc_attr_e( 'Adds a per-item metabox so editors can manually lock individual posts, pages, or products.', 'age-verification-with-ageonce' ); ?>">

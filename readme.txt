@@ -4,7 +4,7 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.11
+Stable tag: 1.0.12
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -44,7 +44,7 @@ You can start with the AgeOnce free plan. No credit card is required for the fre
 
 = Features =
 
-* **WooCommerce checkout age gate** - Disable checkout until the customer completes age verification for restricted cart items.
+* **WooCommerce checkout age gate** - Disable checkout until the customer completes age verification for restricted cart items. Product pages stay visible unless you opt in to hiding descriptions.
 * **Optional WooCommerce customer signup age gate** - On My Account registration, block create-account until AgeOnce verification (disabled by default; choose 16+, 18+, or 21+).
 * **Product-level control** - Mark individual WooCommerce products as requiring age verification.
 * **Category and tag rules** - Protect products, posts, pages, and custom post types by taxonomy.
@@ -139,6 +139,10 @@ Yes. You can require age verification for individual products, selected product 
 
 Yes. If the cart contains a restricted product and the customer is not verified, the plugin shows an age verification prompt and prevents checkout until verification is complete.
 
+= Does it hide WooCommerce product pages? =
+
+No. Product rules require Verify Age at checkout. Product descriptions stay visible. If the product page itself should be blocked, enable **Also hide product descriptions until verified** under Content Rules → Products.
+
 = Can I require age verification before customers create a store account? =
 
 Yes. In AgeOnce Settings, open **WooCommerce customer signup** and enable signup verification (off by default). Guests must complete AgeOnce verification on the My Account registration form before they can create a store account. You can choose a minimum age of 16+, 18+, or 21+.
@@ -172,6 +176,9 @@ When a visitor clicks "Verify Age", the browser is redirected to AgeOnce with yo
 No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerce site, but requirements vary by country, state, product type, and business model. Review your local compliance requirements before selling age-restricted products.
 
 == Changelog ==
+
+= 1.0.12 =
+* WooCommerce product pages no longer replace the description with an age gate. Product rules still require Verify Age at checkout. Optional setting: Also hide product descriptions until verified.
 
 = 1.0.11 =
 * WooCommerce Checkout Block: show the age gate above Place order, keep the button locked until verification, and reject unverified Store API checkout requests.
@@ -221,6 +228,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.12 =
+Product pages stay visible by default. Age verification for goods is at checkout. Turn on “Also hide product descriptions until verified” if you still need the old product-page lock.
 
 = 1.0.11 =
 Adds Checkout Block support. Logged-in age verification now lasts 24 hours (same as guests), then Verify Age is required again.
