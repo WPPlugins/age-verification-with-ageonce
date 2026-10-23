@@ -195,25 +195,7 @@ class AgeOnce_Checkout {
 			return (string) ob_get_clean();
 		}
 
-		$state_data = array(
-			'nonce' => wp_create_nonce( 'ageonce_auth' ),
-			'ret'   => wc_get_checkout_url(),
-			'ctx'   => 'checkout',
-			'age'   => $required_age,
-		);
-		$state = AgeOnce_API::build_oauth_state( $state_data );
-
-		$auth_host    = AGEONCE_AUTH_URL;
-		$client_id    = get_option( 'ageonce_client_id' );
-		$redirect_uri = AgeOnce_API::get_redirect_uri();
-
-		$oauth_url = add_query_arg( array(
-			'response_type' => 'code',
-			'client_id'     => $client_id,
-			'redirect_uri'  => urlencode( $redirect_uri ),
-			'state'         => $state,
-			'age_required'  => $required_age,
-		), $auth_host . '/' );
+		$oauth_url = AgeOnce_API::get_verify_age_url( wc_get_checkout_url(), 'checkout', $required_age );
 		?>
 
 		<div class="ageonce-gate-container">
@@ -308,26 +290,6 @@ class AgeOnce_Checkout {
 
 		if ( ! $is_verified ) {
 			wc_clear_notices();
-
-			$state_data = array(
-				'nonce' => wp_create_nonce( 'ageonce_auth' ),
-				'ret'   => wc_get_checkout_url(),
-				'ctx'   => 'checkout',
-				'age'   => $required_age,
-			);
-			$state = AgeOnce_API::build_oauth_state( $state_data );
-
-			$auth_host    = AGEONCE_AUTH_URL;
-			$client_id    = get_option( 'ageonce_client_id' );
-			$redirect_uri = AgeOnce_API::get_redirect_uri();
-
-			$oauth_url = add_query_arg( array(
-				'response_type' => 'code',
-				'client_id'     => $client_id,
-				'redirect_uri'  => urlencode( $redirect_uri ),
-				'state'         => $state,
-				'age_required'  => $required_age,
-			), $auth_host . '/' );
 
 			wc_add_notice( __( 'Please verify your age to proceed.', 'age-verification-with-ageonce' ), 'error' );
 

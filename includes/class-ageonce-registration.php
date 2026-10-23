@@ -156,28 +156,7 @@ class AgeOnce_Registration {
 		}
 
 		$return_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 'myaccount' ) : home_url( '/' );
-		$state_data = array(
-			'nonce' => wp_create_nonce( 'ageonce_auth' ),
-			'ret'   => $return_url,
-			'ctx'   => 'signup',
-			'age'   => $required_age,
-		);
-		$state = AgeOnce_API::build_oauth_state( $state_data );
-
-		$auth_host    = AGEONCE_AUTH_URL;
-		$client_id    = get_option( 'ageonce_client_id' );
-		$redirect_uri = AgeOnce_API::get_redirect_uri();
-
-		$oauth_url = add_query_arg(
-			array(
-				'response_type' => 'code',
-				'client_id'     => $client_id,
-				'redirect_uri'  => urlencode( $redirect_uri ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.urlencode_urlencode -- Match checkout OAuth URL encoding.
-				'state'         => $state,
-				'age_required'  => $required_age,
-			),
-			$auth_host . '/'
-		);
+		$oauth_url  = AgeOnce_API::get_verify_age_url( is_string( $return_url ) && $return_url !== '' ? $return_url : home_url( '/' ), 'signup', $required_age );
 		?>
 		<div class="ageonce-gate-container ageonce-registration-gate">
 			<h4 class="ageonce-gate-title"><?php esc_html_e( 'Age Verification Required', 'age-verification-with-ageonce' ); ?></h4>

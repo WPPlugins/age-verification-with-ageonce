@@ -4,7 +4,7 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.12
+Stable tag: 1.0.13
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -52,7 +52,7 @@ You can start with the AgeOnce free plan. No credit card is required for the fre
 * **Multiple age thresholds** - Configure 16+, 18+, and 21+ rules from the same settings screen.
 * **Order and customer verification metadata** - Save verification status, transaction ID, and verification time on WooCommerce orders; when signup gating is on, also save verification meta on the new customer.
 * **24-hour local pass** - Guests and logged-in customers stay verified for 24 hours after a successful check, on checkout, signup, and restricted content. Logout ends that pass immediately. The account still remembers the age that was passed, so 18+ does not unlock a 21+ rule. After 24 hours or logout they click Verify Age again (AgeOnce SSO if they already have an AgeOnce account).
-* **Secure OAuth flow** - Uses state/nonce checks and server-to-server token exchange with AgeOnce.
+* **Secure OAuth flow** - Uses a one-time server-side state and server-to-server token exchange with AgeOnce.
 * **Content protection without WooCommerce** - Gate posts, pages, and custom post types even if WooCommerce is not active.
 
 = Requirements =
@@ -177,6 +177,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.13 =
+* Fix: Verify Age now starts through a cache-safe local URL and stores OAuth state on the server. Cached checkout pages and lost guest cookies can no longer fail the return from AgeOnce with a CSRF/session error.
+
 = 1.0.12 =
 * WooCommerce product pages no longer replace the description with an age gate. Product rules still require Verify Age at checkout. Optional setting: Also hide product descriptions until verified.
 
@@ -228,6 +231,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.13 =
+Fixes return-from-AgeOnce failures on cached checkout pages (visitor verified but the shop never got the token). Update if customers report they must verify more than once or never reach checkout.
 
 = 1.0.12 =
 Product pages stay visible by default. Age verification for goods is at checkout. Turn on “Also hide product descriptions until verified” if you still need the old product-page lock.

@@ -198,26 +198,11 @@ class AgeOnce_Restrictions {
 
 	private function get_verification_url( $age = 18, $post_id = null ) {
 		$return_url = $post_id ? get_permalink( $post_id ) : get_permalink();
+		if ( ! is_string( $return_url ) || $return_url === '' ) {
+			$return_url = home_url( '/' );
+		}
 
-		$state_data = array(
-			'nonce' => wp_create_nonce( 'ageonce_auth' ),
-			'ret'   => $return_url,
-			'ctx'   => 'content',
-			'age'   => absint( $age ),
-		);
-		$state = AgeOnce_API::build_oauth_state( $state_data );
-
-		$auth_host    = AGEONCE_AUTH_URL;
-		$client_id    = get_option( 'ageonce_client_id' );
-		$redirect_uri = AgeOnce_API::get_redirect_uri();
-
-		return add_query_arg( array(
-			'response_type' => 'code',
-			'client_id'     => $client_id,
-			'redirect_uri'  => urlencode( $redirect_uri ),
-			'state'         => $state,
-			'age_required'  => $age,
-		), $auth_host . '/' );
+		return AgeOnce_API::get_verify_age_url( $return_url, 'content', absint( $age ) );
 	}
 
 	public function add_universal_meta_box() {

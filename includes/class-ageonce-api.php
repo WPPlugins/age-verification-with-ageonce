@@ -9,6 +9,12 @@ class AgeOnce_API {
 	 */
 	const VERIFICATION_TTL = DAY_IN_SECONDS;
 
+	/** admin-post.php action that mints a fresh OAuth state and sends the visitor to AgeOnce. */
+	const START_ACTION = 'ageonce_start';
+
+	/** How long a click-started OAuth state remains valid (covers signup + ID + liveness). */
+	const OAUTH_STATE_TTL = 1800;
+
 	/** @var string|null Whitelist key for ?ageonce_err= when WooCommerce notices are unavailable. */
 	private $pending_front_error_code = null;
 
@@ -23,6 +29,8 @@ class AgeOnce_API {
 		// admin-post.php is not stored by page caches. Guests use the nopriv hook.
 		add_action( 'admin_post_' . AGEONCE_CALLBACK_PARAM, array( $this, 'handle_callback' ) );
 		add_action( 'admin_post_nopriv_' . AGEONCE_CALLBACK_PARAM, array( $this, 'handle_callback' ) );
+		add_action( 'admin_post_' . self::START_ACTION, array( $this, 'handle_start' ) );
+		add_action( 'admin_post_nopriv_' . self::START_ACTION, array( $this, 'handle_start' ) );
 		add_filter( 'rocket_cache_reject_cookies', array( $this, 'add_verification_cache_cookie' ) );
 		add_filter( 'litespeed_vary_cookies', array( $this, 'add_verification_cache_cookie' ) );
 		add_filter( 'sgo_bypass_cookies', array( $this, 'add_verification_cache_cookie' ) );
@@ -41,6 +49,116 @@ class AgeOnce_API {
 	 */
 	public static function get_redirect_uri() {
 		return add_query_arg( 'action', AGEONCE_CALLBACK_PARAM, admin_url( 'admin-post.php' ) );
+	}
+
+	/**
+	 * Local Verify Age URL. Does not embed an OAuth nonce/state in HTML, so a cached
+	 * checkout or article cannot serve a dead token. Click hits admin-post.php, which
+	 * mints a server-side state and redirects to AgeOnce.
+	 *
+	 * @param string $return_url Where to send the visitor after a successful check.
+	 * @param string $context    checkout|content|signup.
+	 * @param int    $age        Required age.
+	 * @return string
+	 */
+	public static function get_verify_age_url( $return_url, $context = 'content', $age = 18 ) {
+		$context = in_array( $context, array( 'checkout', 'content', 'signup' ), true ) ? $context : 'content';
+		$age     = absint( $age );
+		if ( $age < 1 ) {
+			$age = 18;
+		}
+
+		return add_query_arg(
+			array(
+				'action' => self::START_ACTION,
+				'ctx'    => $context,
+				'age'    => $age,
+				'ret'    => $return_url,
+			),
+			admin_url( 'admin-post.php' )
+		);
+	}
+
+	/**
+	 * Allow wp_safe_redirect to AgeOnce (cross-site).
+	 *
+	 * @param string[] $hosts Allowed hosts.
+	 * @return string[]
+	 */
+	public static function allow_ageonce_redirect_host( $hosts ) {
+		$auth_host = wp_parse_url( AGEONCE_AUTH_URL, PHP_URL_HOST );
+		if ( is_string( $auth_host ) && $auth_host !== '' && ! in_array( $auth_host, $hosts, true ) ) {
+			$hosts[] = $auth_host;
+		}
+		return $hosts;
+	}
+
+	/**
+	 * Create a one-time OAuth state stored in a transient (not a WP nonce).
+	 * WP nonces depend on cookies and fail after a cross-site round trip or when
+	 * the Verify Age link was served from a cached page.
+	 *
+	 * @param string $return_url Validated local return URL.
+	 * @param string $context    checkout|content|signup.
+	 * @param int    $age        Required age.
+	 * @return string Base64url state for the AgeOnce authorize URL.
+	 */
+	public static function create_oauth_state( $return_url, $context, $age ) {
+		$sid = wp_generate_password( 24, false, false );
+		set_transient(
+			'ageonce_st_' . $sid,
+			array(
+				'ret' => $return_url,
+				'ctx' => $context,
+				'age' => absint( $age ),
+			),
+			self::OAUTH_STATE_TTL
+		);
+
+		return self::build_oauth_state(
+			array(
+				'sid' => $sid,
+				'ret' => $return_url,
+				'ctx' => $context,
+				'age' => absint( $age ),
+			)
+		);
+	}
+
+	/**
+	 * Validate returned OAuth state. Prefers the server-side sid (1.0.13+).
+	 * Falls back to wp_verify_nonce for in-flight links from older plugin versions.
+	 *
+	 * @param array $state_data Decoded state from the query string.
+	 * @return array|null ret/ctx/age payload, or null if invalid/expired.
+	 */
+	public static function resolve_oauth_state( array $state_data ) {
+		$sid = isset( $state_data['sid'] ) ? sanitize_key( (string) $state_data['sid'] ) : '';
+		if ( $sid !== '' ) {
+			$stored = get_transient( 'ageonce_st_' . $sid );
+			if ( ! is_array( $stored ) ) {
+				return null;
+			}
+			$ctx = isset( $stored['ctx'] ) ? (string) $stored['ctx'] : 'content';
+			if ( ! in_array( $ctx, array( 'checkout', 'content', 'signup' ), true ) ) {
+				$ctx = 'content';
+			}
+			return array(
+				'sid' => $sid,
+				'ret' => isset( $stored['ret'] ) ? (string) $stored['ret'] : '',
+				'ctx' => $ctx,
+				'age' => isset( $stored['age'] ) ? absint( $stored['age'] ) : 18,
+			);
+		}
+
+		if ( empty( $state_data['nonce'] ) ) {
+			return null;
+		}
+		$nonce = sanitize_text_field( (string) $state_data['nonce'] );
+		if ( ! wp_verify_nonce( $nonce, 'ageonce_auth' ) ) {
+			return null;
+		}
+		return $state_data;
 	}
 
 	/**
@@ -430,10 +548,65 @@ class AgeOnce_API {
 		exit;
 	}
 
+	/**
+	 * Mint OAuth state on click and send the visitor to AgeOnce.
+	 * Query: ctx, age, ret. CSRF is the server-side sid, not a WP nonce in cached HTML.
+	 */
+	public function handle_start() {
+		nocache_headers();
+
+		$context = isset( $_GET['ctx'] ) ? sanitize_key( wp_unslash( $_GET['ctx'] ) ) : 'content'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public start of OAuth; state is minted here.
+		if ( ! in_array( $context, array( 'checkout', 'content', 'signup' ), true ) ) {
+			$context = 'content';
+		}
+
+		$age = isset( $_GET['age'] ) ? absint( wp_unslash( $_GET['age'] ) ) : 18; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public start of OAuth.
+		if ( $age < 1 || $age > 120 ) {
+			$age = 18;
+		}
+
+		$default_ret = home_url( '/' );
+		if ( 'checkout' === $context && function_exists( 'wc_get_checkout_url' ) ) {
+			$default_ret = wc_get_checkout_url();
+		} elseif ( 'signup' === $context && function_exists( 'wc_get_page_permalink' ) ) {
+			$default_ret = wc_get_page_permalink( 'myaccount' );
+			if ( ! is_string( $default_ret ) || $default_ret === '' ) {
+				$default_ret = home_url( '/' );
+			}
+		}
+
+		$ret_raw = isset( $_GET['ret'] ) ? esc_url_raw( wp_unslash( $_GET['ret'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Validated with wp_validate_redirect.
+		$return_url = wp_validate_redirect( $ret_raw, $default_ret );
+
+		$client_id = get_option( 'ageonce_client_id' );
+		if ( ! is_string( $client_id ) || $client_id === '' ) {
+			$this->add_notice( __( 'Plugin configuration error (Client ID/Secret). Contact admin.', 'age-verification-with-ageonce' ), 'error', 'config' );
+			$this->redirect_after_notice( $return_url );
+		}
+
+		$state = self::create_oauth_state( $return_url, $context, $age );
+
+		$oauth_url = add_query_arg(
+			array(
+				'response_type' => 'code',
+				'client_id'     => $client_id,
+				'redirect_uri'  => self::get_redirect_uri(),
+				'state'         => $state,
+				'age_required'  => $age,
+			),
+			AGEONCE_AUTH_URL . '/'
+		);
+
+		$this->log( 'OAuth start: redirecting to AgeOnce' );
+		add_filter( 'allowed_redirect_hosts', array( __CLASS__, 'allow_ageonce_redirect_host' ) );
+		wp_safe_redirect( $oauth_url );
+		exit;
+	}
+
 	public function handle_callback() {
 		$this->log( 'Callback received' );
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- OAuth 2.0 authorization callback (GET). CSRF mitigated via `state` + wp_verify_nonce below.
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- OAuth 2.0 authorization callback (GET). CSRF mitigated via server-side OAuth state (sid).
 		$code = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Opaque OAuth state; validated in sanitize_oauth_state_query_value().
 		$state_for_token = self::sanitize_oauth_state_query_value( isset( $_GET['state'] ) ? wp_unslash( $_GET['state'] ) : '' );
@@ -455,18 +628,11 @@ class AgeOnce_API {
 		}
 
 		$state_data = self::parse_oauth_state( $state_for_token );
+		$state_data = is_array( $state_data ) ? self::resolve_oauth_state( $state_data ) : null;
 
-		if ( ! is_array( $state_data ) || empty( $state_data['nonce'] ) ) {
+		if ( ! is_array( $state_data ) ) {
 			$this->log( 'OAuth callback: missing or invalid state' );
-			$this->add_notice( __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ), 'error', 'csrf' );
-			// phpcs:enable WordPress.Security.NonceVerification.Recommended
-			$this->redirect_after_notice( $default_redirect );
-		}
-
-		$state_nonce = sanitize_text_field( (string) $state_data['nonce'] );
-		if ( ! wp_verify_nonce( $state_nonce, 'ageonce_auth' ) ) {
-			$this->log( 'OAuth callback: state nonce verification failed' );
-			$this->add_notice( __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ), 'error', 'csrf' );
+			$this->add_notice( __( 'Session expired. Please click "Verify Age" again on this page (do not use Back).', 'age-verification-with-ageonce' ), 'error', 'session' );
 			// phpcs:enable WordPress.Security.NonceVerification.Recommended
 			$this->redirect_after_notice( $default_redirect );
 		}
@@ -544,9 +710,9 @@ class AgeOnce_API {
 
 		$messages = array(
 			'denied'  => __( 'Verification denied by user.', 'age-verification-with-ageonce' ),
-			'csrf'    => __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ),
+			'csrf'    => __( 'Session expired. Please click "Verify Age" again on this page (do not use Back).', 'age-verification-with-ageonce' ),
 			'connect' => __( 'Unable to connect to verification server. Please try again later.', 'age-verification-with-ageonce' ),
-			'session' => __( 'Session expired. Please click "Verify Age" again.', 'age-verification-with-ageonce' ),
+			'session' => __( 'Session expired. Please click "Verify Age" again on this page (do not use Back).', 'age-verification-with-ageonce' ),
 			'config'  => __( 'Plugin configuration error (Client ID/Secret). Contact admin.', 'age-verification-with-ageonce' ),
 			'api'     => __( 'Verification failed.', 'age-verification-with-ageonce' ),
 			'unknown' => __( 'Unexpected error. Please try again.', 'age-verification-with-ageonce' ),
@@ -662,11 +828,11 @@ class AgeOnce_API {
 
 			switch ( $error_code ) {
 				case 'invalid_state':
-					$this->add_notice( __( 'Security check failed (CSRF). Please try again.', 'age-verification-with-ageonce' ), 'error', 'csrf' );
+					$this->add_notice( __( 'Session expired. Please click "Verify Age" again on this page (do not use Back).', 'age-verification-with-ageonce' ), 'error', 'session' );
 					break;
 				case 'expired_code':
 				case 'invalid_grant':
-					$this->add_notice( __( 'Session expired. Please click "Verify Age" again.', 'age-verification-with-ageonce' ), 'error', 'session' );
+					$this->add_notice( __( 'Session expired. Please click "Verify Age" again on this page (do not use Back).', 'age-verification-with-ageonce' ), 'error', 'session' );
 					break;
 				case 'invalid_client':
 					$this->add_notice( __( 'Plugin configuration error (Client ID/Secret). Contact admin.', 'age-verification-with-ageonce' ), 'error', 'config' );
@@ -685,6 +851,9 @@ class AgeOnce_API {
 
 		if ( isset( $data['access_token'] ) ) {
 			$this->log( 'Token received successfully' );
+			if ( ! empty( $state_data['sid'] ) ) {
+				delete_transient( 'ageonce_st_' . sanitize_key( (string) $state_data['sid'] ) );
+			}
 			$this->complete_verification( is_array( $data ) ? $data : array(), is_array( $state_data ) ? $state_data : array() );
 			$this->add_notice( __( 'Age verified successfully!', 'age-verification-with-ageonce' ), 'success' );
 
