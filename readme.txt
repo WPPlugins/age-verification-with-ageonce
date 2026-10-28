@@ -4,7 +4,7 @@ Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
 Tested up to: 6.9
-Stable tag: 1.0.13
+Stable tag: 1.0.14
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -177,6 +177,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.14 =
+* Fix: OAuth return no longer fails when the server-side state key is lowercased (LiteSpeed/Redis object cache). New states are HMAC-signed so the callback does not depend on the transient.
+
 = 1.0.13 =
 * Fix: Verify Age now starts through a cache-safe local URL and stores OAuth state on the server. Cached checkout pages and lost guest cookies can no longer fail the return from AgeOnce with a CSRF/session error.
 
@@ -231,6 +234,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.14 =
+Fixes AgeOnce return on hosts with a case-sensitive object cache (visitor verified, shop never billed). Update if checkout shows “Session expired” right after a successful check.
 
 = 1.0.13 =
 Fixes return-from-AgeOnce failures on cached checkout pages (visitor verified but the shop never got the token). Update if customers report they must verify more than once or never reach checkout.

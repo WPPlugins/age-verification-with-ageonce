@@ -94,9 +94,71 @@ class AgeOnce_API {
 	}
 
 	/**
+	 * Sid is lowercase alphanumeric so Redis/LiteSpeed object-cache keys match
+	 * get_transient after sanitize. wp_generate_password() emits mixed case;
+	 * sanitize_key() lowercases — that miss is why 1.0.13 never called /oauth/token.
+	 *
+	 * @param string $sid Raw sid from generator or callback.
+	 * @return string
+	 */
+	public static function normalize_oauth_sid( $sid ) {
+		return strtolower( preg_replace( '/[^a-z0-9]/i', '', (string) $sid ) );
+	}
+
+	/**
+	 * HMAC over sid/ret/ctx/age so callback still works if the transient is gone
+	 * (object cache, extra lowercase, or a different PHP worker).
+	 *
+	 * @param array $data State fields (mac is ignored).
+	 * @return string
+	 */
+	public static function sign_oauth_state( array $data ) {
+		unset( $data['mac'] );
+		ksort( $data );
+		$json = wp_json_encode( $data );
+		if ( ! is_string( $json ) ) {
+			return '';
+		}
+		return hash_hmac( 'sha256', $json, wp_salt( 'auth' ) );
+	}
+
+	/**
+	 * @param array $data Decoded state.
+	 * @return bool
+	 */
+	public static function oauth_state_mac_is_valid( array $data ) {
+		if ( empty( $data['mac'] ) || ! is_string( $data['mac'] ) ) {
+			return false;
+		}
+		$expected = self::sign_oauth_state( $data );
+		return $expected !== '' && hash_equals( $expected, $data['mac'] );
+	}
+
+	/**
+	 * @param array  $data sid/ret/ctx/age source.
+	 * @param string $sid  Normalized sid.
+	 * @return array{sid:string,ret:string,ctx:string,age:int}
+	 */
+	private static function oauth_state_payload_from_data( array $data, $sid ) {
+		$ctx = isset( $data['ctx'] ) ? (string) $data['ctx'] : 'content';
+		if ( ! in_array( $ctx, array( 'checkout', 'content', 'signup' ), true ) ) {
+			$ctx = 'content';
+		}
+		$age = isset( $data['age'] ) ? absint( $data['age'] ) : 18;
+		if ( $age < 1 || $age > 120 ) {
+			$age = 18;
+		}
+		return array(
+			'sid' => $sid,
+			'ret' => isset( $data['ret'] ) ? (string) $data['ret'] : '',
+			'ctx' => $ctx,
+			'age' => $age,
+		);
+	}
+
+	/**
 	 * Create a one-time OAuth state stored in a transient (not a WP nonce).
-	 * WP nonces depend on cookies and fail after a cross-site round trip or when
-	 * the Verify Age link was served from a cached page.
+	 * Also embeds a MAC so return from AgeOnce does not depend on object-cache case.
 	 *
 	 * @param string $return_url Validated local return URL.
 	 * @param string $context    checkout|content|signup.
@@ -104,7 +166,15 @@ class AgeOnce_API {
 	 * @return string Base64url state for the AgeOnce authorize URL.
 	 */
 	public static function create_oauth_state( $return_url, $context, $age ) {
-		$sid = wp_generate_password( 24, false, false );
+		$sid = self::normalize_oauth_sid( wp_generate_password( 24, false, false ) );
+		$payload = array(
+			'sid' => $sid,
+			'ret' => $return_url,
+			'ctx' => $context,
+			'age' => absint( $age ),
+		);
+		$payload['mac'] = self::sign_oauth_state( $payload );
+
 		set_transient(
 			'ageonce_st_' . $sid,
 			array(
@@ -115,40 +185,38 @@ class AgeOnce_API {
 			self::OAUTH_STATE_TTL
 		);
 
-		return self::build_oauth_state(
-			array(
-				'sid' => $sid,
-				'ret' => $return_url,
-				'ctx' => $context,
-				'age' => absint( $age ),
-			)
-		);
+		return self::build_oauth_state( $payload );
 	}
 
 	/**
-	 * Validate returned OAuth state. Prefers the server-side sid (1.0.13+).
-	 * Falls back to wp_verify_nonce for in-flight links from older plugin versions.
+	 * Validate returned OAuth state. Prefers HMAC (1.0.14+), then the server-side
+	 * sid transient (tries lowercase and original case for 1.0.13 Redis keys),
+	 * then unsigned embedded ret/ctx/age from 1.0.13, then wp_verify_nonce.
 	 *
 	 * @param array $state_data Decoded state from the query string.
 	 * @return array|null ret/ctx/age payload, or null if invalid/expired.
 	 */
 	public static function resolve_oauth_state( array $state_data ) {
-		$sid = isset( $state_data['sid'] ) ? sanitize_key( (string) $state_data['sid'] ) : '';
+		$raw_sid = isset( $state_data['sid'] ) ? (string) $state_data['sid'] : '';
+		$sid     = self::normalize_oauth_sid( $raw_sid );
+
+		if ( $sid !== '' && self::oauth_state_mac_is_valid( $state_data ) ) {
+			return self::oauth_state_payload_from_data( $state_data, $sid );
+		}
+
 		if ( $sid !== '' ) {
 			$stored = get_transient( 'ageonce_st_' . $sid );
-			if ( ! is_array( $stored ) ) {
-				return null;
+			if ( ! is_array( $stored ) && $raw_sid !== '' && $raw_sid !== $sid ) {
+				$stored = get_transient( 'ageonce_st_' . $raw_sid );
 			}
-			$ctx = isset( $stored['ctx'] ) ? (string) $stored['ctx'] : 'content';
-			if ( ! in_array( $ctx, array( 'checkout', 'content', 'signup' ), true ) ) {
-				$ctx = 'content';
+			if ( is_array( $stored ) ) {
+				return self::oauth_state_payload_from_data( $stored, $sid );
 			}
-			return array(
-				'sid' => $sid,
-				'ret' => isset( $stored['ret'] ) ? (string) $stored['ret'] : '',
-				'ctx' => $ctx,
-				'age' => isset( $stored['age'] ) ? absint( $stored['age'] ) : 18,
-			);
+			// 1.0.13 already put ret/ctx/age in the URL; use them if the transient missed.
+			if ( isset( $state_data['ret'] ) ) {
+				return self::oauth_state_payload_from_data( $state_data, $sid );
+			}
+			return null;
 		}
 
 		if ( empty( $state_data['nonce'] ) ) {
@@ -852,7 +920,11 @@ class AgeOnce_API {
 		if ( isset( $data['access_token'] ) ) {
 			$this->log( 'Token received successfully' );
 			if ( ! empty( $state_data['sid'] ) ) {
-				delete_transient( 'ageonce_st_' . sanitize_key( (string) $state_data['sid'] ) );
+				$sid = self::normalize_oauth_sid( (string) $state_data['sid'] );
+				delete_transient( 'ageonce_st_' . $sid );
+				if ( $sid !== (string) $state_data['sid'] ) {
+					delete_transient( 'ageonce_st_' . (string) $state_data['sid'] );
+				}
 			}
 			$this->complete_verification( is_array( $data ) ? $data : array(), is_array( $state_data ) ? $state_data : array() );
 			$this->add_notice( __( 'Age verified successfully!', 'age-verification-with-ageonce' ), 'success' );
