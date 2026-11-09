@@ -72,7 +72,7 @@ class AgeOnce_Registration {
 		if ( ! self::is_feature_enabled() || ! $this->is_registration_context() ) {
 			return false;
 		}
-		return ! AgeOnce_API::is_verified( true, self::get_required_age() );
+		return ! AgeOnce_API::is_verified( true, self::get_required_age(), AgeOnce_API::SURFACE_CHECKOUT );
 	}
 
 	/**
@@ -141,7 +141,7 @@ class AgeOnce_Registration {
 		}
 
 		$required_age = self::get_required_age();
-		$is_verified  = AgeOnce_API::is_verified( true, $required_age );
+		$is_verified  = AgeOnce_API::is_verified( true, $required_age, AgeOnce_API::SURFACE_CHECKOUT );
 
 		if ( $is_verified ) {
 			?>
@@ -200,7 +200,7 @@ class AgeOnce_Registration {
 			$validation_error = new WP_Error();
 		}
 
-		if ( ! AgeOnce_API::is_verified( true, self::get_required_age() ) ) {
+		if ( ! AgeOnce_API::is_verified( true, self::get_required_age(), AgeOnce_API::SURFACE_CHECKOUT ) ) {
 			$validation_error->add(
 				'ageonce_registration_unverified',
 				__( 'Please verify your age before creating a store account.', 'age-verification-with-ageonce' )
@@ -220,22 +220,19 @@ class AgeOnce_Registration {
 		if ( $customer_id <= 0 ) {
 			return;
 		}
-		if ( ! AgeOnce_API::is_verified( true, self::get_required_age() ) ) {
+
+		$required_age = self::get_required_age();
+		$verification = AgeOnce_API::get_active_verification( $required_age, AgeOnce_API::SURFACE_CHECKOUT );
+		if ( null === $verification ) {
 			return;
 		}
 
-		update_user_meta( $customer_id, '_ageonce_status', 'verified' );
-
-		$tx_id = ( function_exists( 'WC' ) && WC()->session ) ? WC()->session->get( 'ageonce_transaction_id' ) : null;
-		if ( $tx_id ) {
-			update_user_meta( $customer_id, '_ageonce_transaction_id', sanitize_text_field( (string) $tx_id ) );
-		}
-
-		$verified_at = ( function_exists( 'WC' ) && WC()->session ) ? WC()->session->get( 'ageonce_timestamp' ) : null;
-		if ( ! $verified_at ) {
-			$verified_at = current_time( 'mysql' );
-		}
-		update_user_meta( $customer_id, '_ageonce_timestamp', sanitize_text_field( (string) $verified_at ) );
-		update_user_meta( $customer_id, '_ageonce_required_age', self::get_required_age() );
+		// Same meta keys as before, plus the per-age record that the pass duration is measured from.
+		AgeOnce_API::record_user_verification(
+			$customer_id,
+			$required_age,
+			$verification['transaction_id'],
+			$verification['timestamp']
+		);
 	}
 }

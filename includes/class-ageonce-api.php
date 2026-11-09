@@ -4,10 +4,32 @@ defined( 'ABSPATH' ) || exit;
 class AgeOnce_API {
 
 	/**
-	 * How long a local checkout/content pass lasts after a successful check (guest cookie, WC session, logged-in user).
-	 * User meta still remembers the age that was passed so an 18+ check does not satisfy a 21+ rule after refresh.
+	 * Default length of a local pass after a successful check, and the hard cap for a pass kept on
+	 * the visitor's device (guest cookie and WooCommerce session). A logged-in account can keep a
+	 * longer pass when the merchant picks a longer duration for a surface (see get_pass_policy()).
+	 * User meta still remembers the age that was passed so an 18+ check does not satisfy a 21+ rule.
 	 */
 	const VERIFICATION_TTL = DAY_IN_SECONDS;
+
+	/** Surfaces that have their own pass duration setting. Store signup uses the checkout surface. */
+	const SURFACE_CONTENT  = 'content';
+	const SURFACE_CHECKOUT = 'checkout';
+
+	/** Options that store the merchant's chosen pass duration for each surface. */
+	const OPTION_CONTENT_DURATION  = 'ageonce_content_pass_duration';
+	const OPTION_CHECKOUT_DURATION = 'ageonce_checkout_pass_duration';
+
+	/** Duration used when no valid choice is saved. Matches the original fixed 24-hour pass. */
+	const DEFAULT_PASS_DURATION = '24h';
+
+	/** Cookie without an expiry date. Marks the current browser session for the "until the browser is closed" option. */
+	const BROWSER_SESSION_COOKIE = 'ageonce_session';
+
+	/** User meta: when each age threshold was last verified, e.g. array( 18 => array( 'ts' => 1700000000, 'tx' => '...' ) ). */
+	const USER_PASSES_META = '_ageonce_age_passes';
+
+	/** User meta: Unix time of the last administrator reset. Device passes created before it are ignored. */
+	const USER_RESET_META = '_ageonce_reset_at';
 
 	/** admin-post.php action that mints a fresh OAuth state and sends the visitor to AgeOnce. */
 	const START_ACTION = 'ageonce_start';
@@ -327,13 +349,103 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * Check whether WooCommerce session verification flag is still valid.
-	 * Matches non-WooCommerce behavior: 24-hour validity window.
+	 * Normalize a surface name. Anything unknown is treated as content.
 	 *
-	 * @param bool $clear_expired Whether to clear stale WC session values.
+	 * @param mixed $surface Surface name.
+	 * @return string One of the SURFACE_* constants.
+	 */
+	private static function normalize_surface( $surface ) {
+		return ( self::SURFACE_CHECKOUT === $surface ) ? self::SURFACE_CHECKOUT : self::SURFACE_CONTENT;
+	}
+
+	/**
+	 * Pass durations a merchant can choose for a surface, as key => seconds.
+	 *
+	 * The lists are fixed on purpose. Content can be set to the strictest options and tops out at
+	 * 7 days. Checkout and store signup top out at 30 days. "session" means "until the browser is
+	 * closed" and is capped at 24 hours.
+	 *
+	 * @param string $surface SURFACE_CONTENT or SURFACE_CHECKOUT.
+	 * @return array<string,int>
+	 */
+	public static function get_allowed_pass_durations( $surface ) {
+		if ( self::SURFACE_CHECKOUT === self::normalize_surface( $surface ) ) {
+			return array(
+				'1h'  => HOUR_IN_SECONDS,
+				'24h' => DAY_IN_SECONDS,
+				'7d'  => 7 * DAY_IN_SECONDS,
+				'30d' => 30 * DAY_IN_SECONDS,
+			);
+		}
+
+		return array(
+			'session' => DAY_IN_SECONDS,
+			'1h'      => HOUR_IN_SECONDS,
+			'24h'     => DAY_IN_SECONDS,
+			'7d'      => 7 * DAY_IN_SECONDS,
+		);
+	}
+
+	/**
+	 * Saved duration key for a surface. Falls back to the 24-hour default when the saved
+	 * value is missing or is not one of the allowed choices for that surface.
+	 *
+	 * @param string $surface SURFACE_CONTENT or SURFACE_CHECKOUT.
+	 * @return string
+	 */
+	public static function get_pass_duration_key( $surface ) {
+		$surface = self::normalize_surface( $surface );
+		$option  = ( self::SURFACE_CHECKOUT === $surface ) ? self::OPTION_CHECKOUT_DURATION : self::OPTION_CONTENT_DURATION;
+		$saved   = get_option( $option, self::DEFAULT_PASS_DURATION );
+		$allowed = self::get_allowed_pass_durations( $surface );
+
+		return ( is_string( $saved ) && isset( $allowed[ $saved ] ) ) ? $saved : self::DEFAULT_PASS_DURATION;
+	}
+
+	/**
+	 * Pass rules for a surface.
+	 *
+	 * @param string $surface SURFACE_CONTENT or SURFACE_CHECKOUT.
+	 * @return array{key:string,ttl:int,browser_session:bool} ttl is in seconds. browser_session is true
+	 *         when the pass also ends once the browser session cookie is gone.
+	 */
+	public static function get_pass_policy( $surface ) {
+		$surface = self::normalize_surface( $surface );
+		$key     = self::get_pass_duration_key( $surface );
+		$allowed = self::get_allowed_pass_durations( $surface );
+
+		return array(
+			'key'             => $key,
+			'ttl'             => (int) $allowed[ $key ],
+			'browser_session' => ( 'session' === $key ),
+		);
+	}
+
+	/**
+	 * Length of a pass kept on the visitor's device (cookie, WooCommerce session). Never longer than
+	 * VERIFICATION_TTL, whatever the merchant chose. Only a logged-in account keeps a longer pass.
+	 *
+	 * @param int|null $ttl Requested length in seconds, or null for the default.
+	 * @return int
+	 */
+	private static function normalize_device_ttl( $ttl ) {
+		if ( null === $ttl ) {
+			return self::VERIFICATION_TTL;
+		}
+
+		return min( max( 0, (int) $ttl ), self::VERIFICATION_TTL );
+	}
+
+	/**
+	 * Check whether WooCommerce session verification flag is still valid.
+	 *
+	 * @param bool     $clear_expired Whether to clear session values that are past the 24-hour device cap.
+	 *                                A pass that is only too old for a shorter surface setting is kept,
+	 *                                because another surface may still accept it.
+	 * @param int|null $ttl           Allowed age in seconds. Capped at VERIFICATION_TTL. Null means 24 hours.
 	 * @return bool
 	 */
-	public static function is_wc_verification_valid( $clear_expired = true ) {
+	public static function is_wc_verification_valid( $clear_expired = true, $ttl = null ) {
 		if ( ! function_exists( 'WC' ) || ! WC()->session ) {
 			return false;
 		}
@@ -342,9 +454,10 @@ class AgeOnce_API {
 			return false;
 		}
 
+		$ttl           = self::normalize_device_ttl( $ttl );
 		$raw_timestamp = WC()->session->get( 'ageonce_timestamp' );
-		$is_valid      = self::is_timestamp_within_ttl( $raw_timestamp );
-		if ( ! $is_valid && $clear_expired ) {
+		$is_valid      = self::is_timestamp_within_ttl( $raw_timestamp, $ttl );
+		if ( ! $is_valid && $clear_expired && ! self::is_timestamp_within_ttl( $raw_timestamp, self::VERIFICATION_TTL ) ) {
 			WC()->session->set( 'ageonce_verified', false );
 			WC()->session->set( 'ageonce_transaction_id', null );
 			WC()->session->set( 'ageonce_timestamp', null );
@@ -354,26 +467,92 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * Whether the visitor is age-verified (WC session and/or fallback cookie).
+	 * Whether the visitor holds a valid pass for a surface. Checks the logged-in account first,
+	 * then the WooCommerce session, then the fallback cookie.
 	 * Guests on My Account often have no durable WC session — cookie covers that case.
 	 *
-	 * @param bool $clear_expired Whether to clear stale WC session / cookie values.
+	 * @param bool   $clear_expired Whether to clear WC session / cookie values past the 24-hour device cap.
+	 * @param int    $required_age  Minimum age the content or product needs. 0 accepts any verified age.
+	 * @param string $surface       SURFACE_CONTENT or SURFACE_CHECKOUT. Picks the pass duration. Store
+	 *                              signup counts as checkout.
 	 * @return bool
 	 */
-	public static function is_verified( $clear_expired = true, $required_age = 0 ) {
+	public static function is_verified( $clear_expired = true, $required_age = 0, $surface = self::SURFACE_CONTENT ) {
+		return null !== self::resolve_verification( $clear_expired, $required_age, $surface );
+	}
+
+	/**
+	 * The verification that currently grants access, so a record (for example an order) can point at
+	 * the exact check that was relied on rather than the latest one.
+	 *
+	 * @param int    $required_age Minimum age. 0 accepts any verified age.
+	 * @param string $surface      SURFACE_CONTENT or SURFACE_CHECKOUT.
+	 * @return array{timestamp:int,transaction_id:string,source:string}|null Null when there is no valid pass.
+	 */
+	public static function get_active_verification( $required_age = 0, $surface = self::SURFACE_CHECKOUT ) {
+		return self::resolve_verification( false, $required_age, $surface );
+	}
+
+	/**
+	 * Find the pass that satisfies a surface and age, or null.
+	 *
+	 * @param bool   $clear_expired Whether to clear device values past the 24-hour cap.
+	 * @param int    $required_age  Minimum age. 0 accepts any verified age.
+	 * @param string $surface       SURFACE_CONTENT or SURFACE_CHECKOUT.
+	 * @return array{timestamp:int,transaction_id:string,source:string}|null
+	 */
+	private static function resolve_verification( $clear_expired, $required_age, $surface ) {
 		$required_age = absint( $required_age );
+		$policy       = self::get_pass_policy( $surface );
 
-		if ( self::is_user_verification_valid( 0, $required_age ) ) {
-			return true;
+		// "Until the browser is closed": no browser session cookie means a new session.
+		if ( $policy['browser_session'] && ! self::is_browser_session_active() ) {
+			return null;
 		}
 
-		if ( self::is_wc_verification_valid( $clear_expired ) ) {
-			return self::session_meets_required_age( $required_age );
+		// Logged-in account. This is the only place a pass can outlive 24 hours.
+		$user_id = get_current_user_id();
+		if ( $user_id > 0 ) {
+			$pass = self::find_user_pass( $user_id, $required_age, $policy['ttl'] );
+			if ( null !== $pass ) {
+				return array(
+					'timestamp'      => $pass['ts'],
+					'transaction_id' => $pass['tx'],
+					'source'         => 'user',
+				);
+			}
 		}
 
-		if ( ! self::is_verification_cookie_valid( $clear_expired ) ) {
-			return false;
+		// Device passes (WooCommerce session, cookie) never outlive the surface setting or 24 hours.
+		$device_ttl = min( $policy['ttl'], self::VERIFICATION_TTL );
+
+		// After an administrator reset, a device pass created before the reset no longer counts.
+		$reset_at = ( $user_id > 0 ) ? absint( get_user_meta( $user_id, self::USER_RESET_META, true ) ) : 0;
+
+		if ( self::is_wc_verification_valid( $clear_expired, $device_ttl ) ) {
+			$session_ts = self::parse_timestamp( WC()->session->get( 'ageonce_timestamp' ) );
+			if ( $session_ts > $reset_at ) {
+				if ( ! self::session_meets_required_age( $required_age ) ) {
+					return null;
+				}
+				return array(
+					'timestamp'      => $session_ts,
+					'transaction_id' => sanitize_text_field( (string) WC()->session->get( 'ageonce_transaction_id' ) ),
+					'source'         => 'session',
+				);
+			}
 		}
+
+		if ( ! self::is_verification_cookie_valid( $clear_expired, $device_ttl ) ) {
+			return null;
+		}
+
+		$cookie_ts = self::get_verification_cookie_timestamp();
+		if ( null === $cookie_ts || $cookie_ts <= $reset_at ) {
+			return null;
+		}
+
+		$transaction_id = '';
 
 		// Hydrate WC session for this request so checkout/registration meta can use it.
 		if ( function_exists( 'WC' ) && WC()->session ) {
@@ -381,28 +560,34 @@ class AgeOnce_API {
 			if ( ! WC()->session->get( 'ageonce_verified' ) ) {
 				WC()->session->set( 'ageonce_verified', true );
 				if ( ! WC()->session->get( 'ageonce_timestamp' ) ) {
-					$cookie_ts = self::get_verification_cookie_timestamp();
-					WC()->session->set(
-						'ageonce_timestamp',
-						$cookie_ts ? date_i18n( 'Y-m-d H:i:s', $cookie_ts ) : current_time( 'mysql' )
-					);
+					WC()->session->set( 'ageonce_timestamp', self::format_local_datetime( $cookie_ts ) );
 				}
 			}
+			$transaction_id = sanitize_text_field( (string) WC()->session->get( 'ageonce_transaction_id' ) );
 		}
 
-		return self::session_meets_required_age( $required_age );
+		if ( ! self::session_meets_required_age( $required_age ) ) {
+			return null;
+		}
+
+		return array(
+			'timestamp'      => $cookie_ts,
+			'transaction_id' => $transaction_id,
+			'source'         => 'cookie',
+		);
 	}
 
 	/**
-	 * Logged-in account verification. User meta remembers the age that was passed
-	 * (_ageonce_status / _ageonce_required_age). The local pass clock is
-	 * _ageonce_timestamp and expires after VERIFICATION_TTL, or on logout.
+	 * Logged-in account verification. User meta keeps when each age threshold was last verified
+	 * (_ageonce_age_passes), so a 21+ check satisfies 18+ rules but an 18+ check never satisfies
+	 * 21+. The account pass lasts as long as the surface setting says, and ends on logout.
 	 *
-	 * @param int $user_id      User ID. 0 uses the current user.
-	 * @param int $required_age Minimum age. 0 accepts any stored verification.
+	 * @param int    $user_id      User ID. 0 uses the current user.
+	 * @param int    $required_age Minimum age. 0 accepts any stored verification.
+	 * @param string $surface      SURFACE_CONTENT or SURFACE_CHECKOUT.
 	 * @return bool
 	 */
-	public static function is_user_verification_valid( $user_id = 0, $required_age = 0 ) {
+	public static function is_user_verification_valid( $user_id = 0, $required_age = 0, $surface = self::SURFACE_CONTENT ) {
 		$user_id = absint( $user_id );
 		if ( $user_id <= 0 ) {
 			$user_id = get_current_user_id();
@@ -410,41 +595,262 @@ class AgeOnce_API {
 		if ( $user_id <= 0 ) {
 			return false;
 		}
-		if ( get_user_meta( $user_id, '_ageonce_status', true ) !== 'verified' ) {
+
+		$policy = self::get_pass_policy( $surface );
+		if ( $policy['browser_session'] && get_current_user_id() === $user_id && ! self::is_browser_session_active() ) {
 			return false;
 		}
 
-		$required_age = absint( $required_age );
-		$stored_age   = absint( get_user_meta( $user_id, '_ageonce_required_age', true ) );
-		if ( $required_age > 0 && ( $stored_age <= 0 || $stored_age < $required_age ) ) {
-			return false;
-		}
-
-		return self::is_timestamp_within_ttl( get_user_meta( $user_id, '_ageonce_timestamp', true ) );
+		return null !== self::find_user_pass( $user_id, absint( $required_age ), $policy['ttl'] );
 	}
 
 	/**
-	 * True when a stored verification time is still inside the 24-hour local pass.
+	 * Best stored pass on an account for an age and duration.
 	 *
-	 * @param mixed $raw_timestamp Unix timestamp or MySQL datetime.
-	 * @return bool
+	 * @param int $user_id      User ID.
+	 * @param int $required_age Minimum age. 0 accepts any stored verification.
+	 * @param int $ttl          Allowed age of the pass in seconds.
+	 * @return array{ts:int,tx:string,age:int}|null The most recent qualifying pass, or null.
 	 */
-	private static function is_timestamp_within_ttl( $raw_timestamp ) {
-		if ( $raw_timestamp === null || $raw_timestamp === '' || $raw_timestamp === false ) {
-			return false;
+	private static function find_user_pass( $user_id, $required_age, $ttl ) {
+		$user_id = absint( $user_id );
+		if ( $user_id <= 0 || get_user_meta( $user_id, '_ageonce_status', true ) !== 'verified' ) {
+			return null;
+		}
+
+		$required_age = absint( $required_age );
+		$best         = null;
+
+		foreach ( self::get_user_passes( $user_id ) as $age => $pass ) {
+			// A higher verified age also covers a lower requirement. The reverse never holds.
+			if ( $required_age > 0 && $age < $required_age ) {
+				continue;
+			}
+			if ( ! self::is_timestamp_within_ttl( $pass['ts'], $ttl ) ) {
+				continue;
+			}
+			if ( null === $best || $pass['ts'] > $best['ts'] ) {
+				$best = array(
+					'ts'  => $pass['ts'],
+					'tx'  => $pass['tx'],
+					'age' => (int) $age,
+				);
+			}
+		}
+
+		return $best;
+	}
+
+	/**
+	 * Per-age verification records for an account, as age => array( 'ts' => unix time, 'tx' => transaction ID ).
+	 *
+	 * Accounts verified before per-age records existed only have one age and one time, so a single
+	 * record is built from those. The same meta is used by sites that read it directly.
+	 *
+	 * @param int $user_id User ID.
+	 * @return array<int,array{ts:int,tx:string}>
+	 */
+	private static function get_user_passes( $user_id ) {
+		$user_id = absint( $user_id );
+		if ( $user_id <= 0 ) {
+			return array();
+		}
+
+		$stored = get_user_meta( $user_id, self::USER_PASSES_META, true );
+		$passes = array();
+
+		if ( is_array( $stored ) ) {
+			foreach ( $stored as $age => $pass ) {
+				$age = absint( $age );
+				if ( $age < 1 || $age > 120 || ! is_array( $pass ) ) {
+					continue;
+				}
+				$timestamp = isset( $pass['ts'] ) ? absint( $pass['ts'] ) : 0;
+				if ( $timestamp <= 0 ) {
+					continue;
+				}
+				$passes[ $age ] = array(
+					'ts' => $timestamp,
+					'tx' => isset( $pass['tx'] ) ? sanitize_text_field( (string) $pass['tx'] ) : '',
+				);
+			}
+			return $passes;
+		}
+
+		$legacy_age = absint( get_user_meta( $user_id, '_ageonce_required_age', true ) );
+		$legacy_ts  = self::parse_timestamp( get_user_meta( $user_id, '_ageonce_timestamp', true ) );
+		if ( $legacy_age >= 1 && $legacy_age <= 120 && $legacy_ts > 0 ) {
+			$passes[ $legacy_age ] = array(
+				'ts' => $legacy_ts,
+				'tx' => sanitize_text_field( (string) get_user_meta( $user_id, '_ageonce_transaction_id', true ) ),
+			);
+		}
+
+		return $passes;
+	}
+
+	/**
+	 * Save a successful verification on a WordPress account.
+	 *
+	 * Records when this age threshold was verified, and keeps the original meta keys up to date
+	 * (_ageonce_status, _ageonce_required_age, _ageonce_timestamp, _ageonce_transaction_id).
+	 *
+	 * @param int    $user_id        User ID.
+	 * @param int    $min_age        Age threshold that was passed.
+	 * @param string $transaction_id AgeOnce transaction ID. Empty if not returned.
+	 * @param int    $verified_at    Unix timestamp of the verification. 0 uses the current time.
+	 */
+	public static function record_user_verification( $user_id, $min_age, $transaction_id, $verified_at = 0 ) {
+		$user_id = absint( $user_id );
+		$min_age = absint( $min_age );
+		if ( $user_id <= 0 || $min_age < 1 || $min_age > 120 ) {
+			return;
+		}
+
+		$verified_at = absint( $verified_at );
+		if ( $verified_at <= 0 ) {
+			$verified_at = time();
+		}
+		$transaction_id = sanitize_text_field( (string) $transaction_id );
+
+		$passes             = self::get_user_passes( $user_id );
+		$passes[ $min_age ] = array(
+			'ts' => $verified_at,
+			'tx' => $transaction_id,
+		);
+		update_user_meta( $user_id, self::USER_PASSES_META, $passes );
+
+		$stored_age = absint( get_user_meta( $user_id, '_ageonce_required_age', true ) );
+		update_user_meta( $user_id, '_ageonce_status', 'verified' );
+		update_user_meta( $user_id, '_ageonce_required_age', max( $stored_age, $min_age ) );
+		update_user_meta( $user_id, '_ageonce_timestamp', self::format_local_datetime( $verified_at ) );
+		if ( '' !== $transaction_id ) {
+			update_user_meta( $user_id, '_ageonce_transaction_id', $transaction_id );
+		}
+	}
+
+	/**
+	 * Remove the stored age verification from an account. The next restricted page or checkout asks
+	 * the person to verify again, on every device. Past orders keep their own records.
+	 *
+	 * @param int $user_id User ID.
+	 */
+	public static function reset_user_verification( $user_id ) {
+		$user_id = absint( $user_id );
+		if ( $user_id <= 0 ) {
+			return;
+		}
+
+		$meta_keys = array(
+			'_ageonce_status',
+			'_ageonce_required_age',
+			'_ageonce_timestamp',
+			'_ageonce_transaction_id',
+			self::USER_PASSES_META,
+		);
+		foreach ( $meta_keys as $meta_key ) {
+			delete_user_meta( $user_id, $meta_key );
+		}
+
+		// Cookies and sessions on the person's devices cannot be reached from here, so mark the moment.
+		update_user_meta( $user_id, self::USER_RESET_META, time() );
+
+		/**
+		 * Fires after an administrator reset the age verification stored on an account.
+		 *
+		 * Use it to keep your own records, for example a custom role, in step with the reset.
+		 *
+		 * @param int $user_id WordPress user ID.
+		 */
+		do_action( 'ageonce_user_verification_reset', $user_id );
+	}
+
+	/**
+	 * Unix time from a stored value: a Unix timestamp, or a MySQL datetime in the site timezone.
+	 *
+	 * @param mixed $raw_timestamp Stored value.
+	 * @return int 0 when empty or not understood.
+	 */
+	private static function parse_timestamp( $raw_timestamp ) {
+		if ( null === $raw_timestamp || '' === $raw_timestamp || false === $raw_timestamp ) {
+			return 0;
 		}
 
 		if ( is_numeric( $raw_timestamp ) ) {
-			$timestamp = (int) $raw_timestamp;
-		} else {
-			$timestamp = (int) mysql2date( 'U', (string) $raw_timestamp, false );
+			return max( 0, (int) $raw_timestamp );
 		}
 
+		$raw_timestamp = trim( (string) $raw_timestamp );
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $raw_timestamp ) ) {
+			return 0;
+		}
+
+		// Do not use mysql2date( 'U' ): on WordPress 5.3+ it adds the timezone offset to the result.
+		$datetime = date_create( $raw_timestamp, self::get_site_timezone() );
+		return $datetime ? max( 0, (int) $datetime->getTimestamp() ) : 0;
+	}
+
+	/**
+	 * Format a Unix timestamp as a MySQL datetime in the site timezone.
+	 *
+	 * @param int $timestamp Unix timestamp.
+	 * @return string
+	 */
+	public static function format_local_datetime( $timestamp ) {
+		$timestamp = absint( $timestamp );
+
+		if ( function_exists( 'wp_date' ) ) {
+			return wp_date( 'Y-m-d H:i:s', $timestamp );
+		}
+
+		return gmdate( 'Y-m-d H:i:s', $timestamp + (int) round( (float) get_option( 'gmt_offset', 0 ) * HOUR_IN_SECONDS ) );
+	}
+
+	/**
+	 * Site timezone as a DateTimeZone. wp_timezone() exists from WordPress 5.3.
+	 *
+	 * @return DateTimeZone
+	 */
+	private static function get_site_timezone() {
+		if ( function_exists( 'wp_timezone' ) ) {
+			return wp_timezone();
+		}
+
+		$timezone_string = get_option( 'timezone_string' );
+		if ( is_string( $timezone_string ) && '' !== $timezone_string ) {
+			try {
+				return new DateTimeZone( $timezone_string );
+			} catch ( Exception $e ) {
+				// Fall through to the numeric offset.
+				unset( $e );
+			}
+		}
+
+		$offset  = (float) get_option( 'gmt_offset', 0 );
+		$sign    = ( $offset < 0 ) ? '-' : '+';
+		$abs     = abs( $offset );
+		$hours   = (int) floor( $abs );
+		$minutes = (int) round( ( $abs - $hours ) * 60 );
+
+		return new DateTimeZone( sprintf( '%s%02d:%02d', $sign, $hours, $minutes ) );
+	}
+
+	/**
+	 * True when a stored verification time is no older than the allowed length.
+	 *
+	 * @param mixed    $raw_timestamp Unix timestamp or MySQL datetime in the site timezone.
+	 * @param int|null $ttl           Allowed age in seconds. Null means the 24-hour default.
+	 * @return bool
+	 */
+	private static function is_timestamp_within_ttl( $raw_timestamp, $ttl = null ) {
+		$timestamp = self::parse_timestamp( $raw_timestamp );
 		if ( $timestamp <= 0 ) {
 			return false;
 		}
 
-		return ( time() - $timestamp ) <= self::VERIFICATION_TTL;
+		$ttl = ( null === $ttl ) ? self::VERIFICATION_TTL : max( 0, (int) $ttl );
+
+		return ( time() - $timestamp ) <= $ttl;
 	}
 
 	/**
@@ -525,12 +931,16 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * Cookie fallback validity (24h). Value is unix timestamp, or legacy "1".
+	 * Cookie fallback validity. Value is unix timestamp, or legacy "1". The cookie never counts
+	 * for longer than 24 hours.
 	 *
-	 * @param bool $clear_expired Whether to clear an expired cookie.
+	 * @param bool     $clear_expired Whether to clear a cookie that is malformed or past the 24-hour cap.
+	 *                                A cookie that is only too old for a shorter surface setting is kept,
+	 *                                because another surface may still accept it.
+	 * @param int|null $ttl           Allowed age in seconds. Capped at VERIFICATION_TTL. Null means 24 hours.
 	 * @return bool
 	 */
-	public static function is_verification_cookie_valid( $clear_expired = true ) {
+	public static function is_verification_cookie_valid( $clear_expired = true, $ttl = null ) {
 		if ( empty( $_COOKIE['ageonce_verified'] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Presence check only.
 			return false;
 		}
@@ -552,8 +962,10 @@ class AgeOnce_API {
 			return false;
 		}
 
-		$is_valid = self::is_timestamp_within_ttl( (int) $raw );
-		if ( ! $is_valid && $clear_expired ) {
+		$ttl       = self::normalize_device_ttl( $ttl );
+		$timestamp = (int) $raw;
+		$is_valid  = self::is_timestamp_within_ttl( $timestamp, $ttl );
+		if ( ! $is_valid && $clear_expired && ! self::is_timestamp_within_ttl( $timestamp, self::VERIFICATION_TTL ) ) {
 			self::clear_verification_cookie();
 		}
 
@@ -561,13 +973,25 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * Persist verification cookie (HttpOnly). Value = unix timestamp for 24h checks.
+	 * Persist verification cookie (HttpOnly). Value = unix timestamp. The cookie lasts 24 hours at most,
+	 * whatever pass duration the merchant chose.
+	 *
+	 * @param int $timestamp Unix time of the verification. 0 uses the current time.
 	 */
-	public static function set_verification_cookie() {
-		$now    = time();
+	public static function set_verification_cookie( $timestamp = 0 ) {
+		$now = absint( $timestamp );
+		if ( $now <= 0 ) {
+			$now = time();
+		}
 		$expire = $now + self::VERIFICATION_TTL;
 		setcookie( 'ageonce_verified', (string) $now, $expire, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
 		$_COOKIE['ageonce_verified'] = (string) $now;
+
+		// Only the "until the browser is closed" content option needs the browser session cookie.
+		$content_policy = self::get_pass_policy( self::SURFACE_CONTENT );
+		if ( $content_policy['browser_session'] ) {
+			self::set_browser_session_cookie( $now );
+		}
 	}
 
 	/**
@@ -579,14 +1003,55 @@ class AgeOnce_API {
 	}
 
 	/**
-	 * End the local 24-hour pass on logout: cookie, WooCommerce session, and
-	 * _ageonce_timestamp. Status and required age stay on the account so 18+
-	 * still does not satisfy 21+ after they verify again.
+	 * Mark this browser session. The cookie has no expiry date, so the browser drops it when it closes.
+	 *
+	 * @param int $timestamp Unix time of the verification.
+	 */
+	public static function set_browser_session_cookie( $timestamp ) {
+		$timestamp = absint( $timestamp );
+		if ( $timestamp <= 0 ) {
+			$timestamp = time();
+		}
+		setcookie( self::BROWSER_SESSION_COOKIE, (string) $timestamp, 0, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+		$_COOKIE[ self::BROWSER_SESSION_COOKIE ] = (string) $timestamp;
+	}
+
+	/**
+	 * Whether the browser session cookie is present and not older than 24 hours.
+	 *
+	 * @return bool
+	 */
+	public static function is_browser_session_active() {
+		if ( empty( $_COOKIE[ self::BROWSER_SESSION_COOKIE ] ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Presence check only; sanitized below.
+			return false;
+		}
+
+		$raw = sanitize_text_field( wp_unslash( (string) $_COOKIE[ self::BROWSER_SESSION_COOKIE ] ) );
+		if ( ! ctype_digit( $raw ) ) {
+			return false;
+		}
+
+		return self::is_timestamp_within_ttl( (int) $raw, self::VERIFICATION_TTL );
+	}
+
+	/**
+	 * Clear the browser session cookie.
+	 */
+	public static function clear_browser_session_cookie() {
+		setcookie( self::BROWSER_SESSION_COOKIE, '', time() - HOUR_IN_SECONDS, COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true );
+		unset( $_COOKIE[ self::BROWSER_SESSION_COOKIE ] );
+	}
+
+	/**
+	 * End the local pass on logout: cookies, WooCommerce session, and the account's pass times
+	 * (_ageonce_timestamp and the per-age records). Status and required age stay on the account
+	 * so an 18+ check never satisfies a 21+ rule after they verify again.
 	 *
 	 * @param int $user_id User who is logging out. wp_logout passes this from WP 5.5+.
 	 */
 	public static function clear_local_pass_on_logout( $user_id = 0 ) {
 		self::clear_verification_cookie();
+		self::clear_browser_session_cookie();
 
 		if ( function_exists( 'WC' ) && WC()->session ) {
 			WC()->session->set( 'ageonce_verified', false );
@@ -601,6 +1066,7 @@ class AgeOnce_API {
 		}
 		if ( $user_id > 0 ) {
 			delete_user_meta( $user_id, '_ageonce_timestamp' );
+			delete_user_meta( $user_id, self::USER_PASSES_META );
 		}
 	}
 
@@ -941,8 +1407,9 @@ class AgeOnce_API {
 	/**
 	 * Store a successful verification, then fire ageonce_verification_completed.
 	 *
-	 * Guests keep the existing 24-hour session and cookie. Logged-in users also keep
-	 * the result on their account. The action runs for guests with user_id 0.
+	 * Guests keep a session and cookie pass of 24 hours at most. Logged-in users also keep
+	 * the result on their account, where it lasts as long as the merchant's duration setting
+	 * for each surface. The action runs for guests with user_id 0.
 	 *
 	 * @param array $token_data Token response from AgeOnce.
 	 * @param array $state_data Decoded OAuth state (ret, ctx, age).
@@ -975,16 +1442,10 @@ class AgeOnce_API {
 		}
 
 		// Always set cookie so guests without a durable WC session stay verified after redirect.
-		self::set_verification_cookie();
+		self::set_verification_cookie( $verified_at );
 
 		if ( $user_id > 0 ) {
-			$stored_age = absint( get_user_meta( $user_id, '_ageonce_required_age', true ) );
-			update_user_meta( $user_id, '_ageonce_status', 'verified' );
-			update_user_meta( $user_id, '_ageonce_required_age', max( $stored_age, $min_age ) );
-			update_user_meta( $user_id, '_ageonce_timestamp', $verified_mysql );
-			if ( $tx_id !== '' ) {
-				update_user_meta( $user_id, '_ageonce_transaction_id', $tx_id );
-			}
+			self::record_user_verification( $user_id, $min_age, $tx_id, $verified_at );
 		}
 
 		/**

@@ -19,3 +19,5 @@ delete_option( 'ageonce_client_secret' );
 delete_option( 'ageonce_rules' );
 delete_option( 'ageonce_registration_enabled' );
 delete_option( 'ageonce_registration_age' );
+delete_option( 'ageonce_content_pass_duration' );
+delete_option( 'ageonce_checkout_pass_duration' );

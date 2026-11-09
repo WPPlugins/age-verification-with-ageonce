@@ -139,6 +139,64 @@ class AgeOnce_Admin {
 				},
 			)
 		);
+		register_setting(
+			'ageonce_group',
+			AgeOnce_API::OPTION_CONTENT_DURATION,
+			array(
+				'type'              => 'string',
+				'default'           => AgeOnce_API::DEFAULT_PASS_DURATION,
+				'sanitize_callback' => function ( $value ) {
+					return $this->sanitize_pass_duration( $value, AgeOnce_API::SURFACE_CONTENT );
+				},
+			)
+		);
+		register_setting(
+			'ageonce_group',
+			AgeOnce_API::OPTION_CHECKOUT_DURATION,
+			array(
+				'type'              => 'string',
+				'default'           => AgeOnce_API::DEFAULT_PASS_DURATION,
+				'sanitize_callback' => function ( $value ) {
+					return $this->sanitize_pass_duration( $value, AgeOnce_API::SURFACE_CHECKOUT );
+				},
+			)
+		);
+	}
+
+	/**
+	 * Accept only the pass durations offered for a surface. Anything else keeps the saved choice.
+	 *
+	 * @param mixed  $value   Raw submitted value.
+	 * @param string $surface AgeOnce_API::SURFACE_CONTENT or AgeOnce_API::SURFACE_CHECKOUT.
+	 * @return string Duration key.
+	 */
+	private function sanitize_pass_duration( $value, $surface ) {
+		$key     = is_scalar( $value ) ? sanitize_key( (string) $value ) : '';
+		$allowed = AgeOnce_API::get_allowed_pass_durations( $surface );
+
+		return isset( $allowed[ $key ] ) ? $key : AgeOnce_API::get_pass_duration_key( $surface );
+	}
+
+	/**
+	 * Label for a pass duration choice.
+	 *
+	 * @param string $key Duration key from AgeOnce_API::get_allowed_pass_durations().
+	 * @return string
+	 */
+	private function get_pass_duration_label( $key ) {
+		switch ( $key ) {
+			case 'session':
+				return __( 'Until the browser is closed (24 hours at most)', 'age-verification-with-ageonce' );
+			case '1h':
+				return __( '1 hour', 'age-verification-with-ageonce' );
+			case '7d':
+				return __( '7 days', 'age-verification-with-ageonce' );
+			case '30d':
+				return __( '30 days', 'age-verification-with-ageonce' );
+			case '24h':
+			default:
+				return __( '24 hours (default)', 'age-verification-with-ageonce' );
+		}
 	}
 
 	/**
@@ -487,6 +545,22 @@ class AgeOnce_Admin {
 		update_option( 'ageonce_registration_enabled', $registration_enabled, false );
 		update_option( 'ageonce_registration_age', $registration_age, false );
 
+		// Only change a duration when its field was submitted. The checkout field is absent without WooCommerce.
+		if ( isset( $parsed[ AgeOnce_API::OPTION_CONTENT_DURATION ] ) ) {
+			update_option(
+				AgeOnce_API::OPTION_CONTENT_DURATION,
+				$this->sanitize_pass_duration( $parsed[ AgeOnce_API::OPTION_CONTENT_DURATION ], AgeOnce_API::SURFACE_CONTENT ),
+				false
+			);
+		}
+		if ( isset( $parsed[ AgeOnce_API::OPTION_CHECKOUT_DURATION ] ) ) {
+			update_option(
+				AgeOnce_API::OPTION_CHECKOUT_DURATION,
+				$this->sanitize_pass_duration( $parsed[ AgeOnce_API::OPTION_CHECKOUT_DURATION ], AgeOnce_API::SURFACE_CHECKOUT ),
+				false
+			);
+		}
+
 		if ( ! $this->is_connection_tested( $client_id, $client_secret ) ) {
 			delete_option( 'ageonce_connection_test_signature' );
 		}
@@ -518,6 +592,9 @@ class AgeOnce_Admin {
 		$plugin_base = defined( 'AGEONCE_VERIFICATION_PLUGIN_FILE' ) ? AGEONCE_VERIFICATION_PLUGIN_FILE : dirname( __DIR__ ) . '/ageonce-verification.php';
 		$onboarding_image_url = plugins_url( 'assets/images/plan.png', $plugin_base );
 		$has_woocommerce = class_exists( 'WooCommerce' );
+
+		$content_duration  = AgeOnce_API::get_pass_duration_key( AgeOnce_API::SURFACE_CONTENT );
+		$checkout_duration = AgeOnce_API::get_pass_duration_key( AgeOnce_API::SURFACE_CHECKOUT );
 
 		$all_post_types = get_post_types( array( 'public' => true ), 'objects' );
 		unset( $all_post_types['attachment'] );
@@ -700,6 +777,37 @@ class AgeOnce_Admin {
 						</div>
 					</div>
 					<?php endif; ?>
+
+					<div class="ageonce-card">
+						<div class="ageonce-card-header ageonce-card-header--static">
+							<h2 class="ageonce-card-title"><?php esc_html_e( 'Verification duration', 'age-verification-with-ageonce' ); ?></h2>
+						</div>
+						<div class="ageonce-card-body open">
+							<p class="ageonce-desc ageonce-desc--spaced-bottom"><?php esc_html_e( 'How long a visitor stays verified before they are asked again. The time counts from the moment of verification.', 'age-verification-with-ageonce' ); ?></p>
+							<div class="ageonce-form-group">
+								<label class="ageonce-label" for="<?php echo esc_attr( AgeOnce_API::OPTION_CONTENT_DURATION ); ?>"><?php esc_html_e( 'Restricted content', 'age-verification-with-ageonce' ); ?></label>
+								<select name="<?php echo esc_attr( AgeOnce_API::OPTION_CONTENT_DURATION ); ?>" id="<?php echo esc_attr( AgeOnce_API::OPTION_CONTENT_DURATION ); ?>" class="ageonce-input">
+									<?php foreach ( array_keys( AgeOnce_API::get_allowed_pass_durations( AgeOnce_API::SURFACE_CONTENT ) ) as $duration_key ) : ?>
+										<option value="<?php echo esc_attr( $duration_key ); ?>" <?php selected( $content_duration, $duration_key ); ?>><?php echo esc_html( $this->get_pass_duration_label( $duration_key ) ); ?></option>
+									<?php endforeach; ?>
+								</select>
+								<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'Applies to posts, pages, and other content you restrict.', 'age-verification-with-ageonce' ); ?></p>
+							</div>
+							<?php if ( $has_woocommerce ) : ?>
+							<div class="ageonce-form-group">
+								<label class="ageonce-label" for="<?php echo esc_attr( AgeOnce_API::OPTION_CHECKOUT_DURATION ); ?>"><?php esc_html_e( 'Checkout and store signup', 'age-verification-with-ageonce' ); ?></label>
+								<select name="<?php echo esc_attr( AgeOnce_API::OPTION_CHECKOUT_DURATION ); ?>" id="<?php echo esc_attr( AgeOnce_API::OPTION_CHECKOUT_DURATION ); ?>" class="ageonce-input">
+									<?php foreach ( array_keys( AgeOnce_API::get_allowed_pass_durations( AgeOnce_API::SURFACE_CHECKOUT ) ) as $duration_key ) : ?>
+										<option value="<?php echo esc_attr( $duration_key ); ?>" <?php selected( $checkout_duration, $duration_key ); ?>><?php echo esc_html( $this->get_pass_duration_label( $duration_key ) ); ?></option>
+									<?php endforeach; ?>
+								</select>
+								<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'Applies to restricted products at checkout and to WooCommerce customer signup.', 'age-verification-with-ageonce' ); ?></p>
+							</div>
+							<?php endif; ?>
+							<p class="ageonce-desc"><?php esc_html_e( 'Visitors who are not logged in are always asked again after 24 hours at most. A longer pass only applies to logged-in accounts. Any pass ends when the visitor logs out. You can reset a customer\'s verification from their user profile.', 'age-verification-with-ageonce' ); ?></p>
+							<p class="ageonce-desc"><?php esc_html_e( 'You are responsible for choosing a duration that meets the requirements that apply to your business. AgeOnce does not provide legal advice.', 'age-verification-with-ageonce' ); ?></p>
+						</div>
+					</div>
 
 					<h2 class="ageonce-title ageonce-title--section"><?php esc_html_e( 'Content Rules', 'age-verification-with-ageonce' ); ?></h2>
 					<div class="ageonce-rules-guide">

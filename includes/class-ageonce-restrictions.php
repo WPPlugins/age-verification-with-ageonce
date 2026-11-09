@@ -104,7 +104,7 @@ class AgeOnce_Restrictions {
 		}
 
 		$required_age = self::get_required_age_for_content( $post_id );
-		if ( $required_age <= 0 || AgeOnce_API::is_verified( true, $required_age ) ) {
+		if ( $required_age <= 0 || AgeOnce_API::is_verified( true, $required_age, AgeOnce_API::SURFACE_CONTENT ) ) {
 			return;
 		}
 
@@ -155,7 +155,7 @@ class AgeOnce_Restrictions {
 		}
 
 		$required_age = self::get_required_age_for_content( $post->ID );
-		if ( $required_age <= 0 || AgeOnce_API::is_verified( true, $required_age ) ) {
+		if ( $required_age <= 0 || AgeOnce_API::is_verified( true, $required_age, AgeOnce_API::SURFACE_CONTENT ) ) {
 			return $content;
 		}
 
