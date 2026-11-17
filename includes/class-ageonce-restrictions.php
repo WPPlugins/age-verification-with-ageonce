@@ -163,37 +163,15 @@ class AgeOnce_Restrictions {
 	}
 
 	private function get_gate_html( $age, $post_id ) {
-		$verification_url = $this->get_verification_url( $age, $post_id );
-
-		ob_start();
-		?>
-		<div class="ageonce-content-gate">
-
-			<div class="ageonce-content-gate-sign" aria-hidden="true">
-				<?php echo esc_html( $age ); ?>+
-			</div>
-
-			<h3 class="ageonce-content-gate-title">
-				<?php esc_html_e( 'Restricted Content', 'age-verification-with-ageonce' ); ?>
-			</h3>
-
-			<p class="ageonce-content-gate-lead">
-				<?php
-				printf(
-					/* translators: %s: minimum age */
-					esc_html__( 'You must be %s years or older to view this content. Please verify your age.', 'age-verification-with-ageonce' ),
-					esc_html( $age )
-				);
-				?>
-			</p>
-
-			<a href="<?php echo esc_url( $verification_url ); ?>" class="button button-primary ageonce-gate-btn">
-				<?php esc_html_e( 'Verify Age', 'age-verification-with-ageonce' ); ?>
-			</a>
-
-		</div>
-		<?php
-		return ob_get_clean();
+		return AgeOnce_Templates::get(
+			'content-gate',
+			array(
+				'age'              => absint( $age ),
+				'verification_url' => $this->get_verification_url( $age, $post_id ),
+				'heading'          => AgeOnce_Appearance::get_inline_heading(),
+				'message'          => AgeOnce_Appearance::get_inline_message(),
+			)
+		);
 	}
 
 	private function get_verification_url( $age = 18, $post_id = null ) {

@@ -2,8 +2,8 @@
 /**
  * Plugin Name: AgeOnce Verification
  * Plugin URI: https://www.ageonce.com/
- * Description: Age verification for WooCommerce checkout, customer signup, and restricted content, powered by AgeOnce.
- * Version: 1.0.15
+ * Description: Age verification for WooCommerce checkout, customer signup, restricted content, and optional site entrance gate, powered by AgeOnce.
+ * Version: 1.0.16
  * Author: AgeOnce Team
  * Author URI: https://www.ageonce.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 define( 'AGEONCE_AUTH_URL', 'https://app.ageonce.com' );
 define( 'AGEONCE_API_URL', 'https://api.ageonce.com/api' );
 define( 'AGEONCE_CALLBACK_PARAM', 'ageonce_callback' );
-define( 'AGEONCE_VERIFICATION_VERSION', '1.0.15' );
+define( 'AGEONCE_VERIFICATION_VERSION', '1.0.16' );
 define( 'AGEONCE_VERIFICATION_PLUGIN_FILE', __FILE__ );
 
 class AgeOnce_Plugin {
@@ -35,14 +35,18 @@ class AgeOnce_Plugin {
 	private function includes() {
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-admin.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-api.php';
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-templates.php';
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-appearance.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-checkout.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-registration.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-restrictions.php';
+		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-entrance-gate.php';
 		require_once plugin_dir_path( __FILE__ ) . 'includes/class-ageonce-user-profile.php';
 	}
 
 	public function init() {
 		add_action( 'wp_logout', array( $this, 'clear_local_pass_on_logout' ) );
+		add_action( 'wp_enqueue_scripts', array( 'AgeOnce_Appearance', 'enqueue_frontend_css' ), 25 );
 
 		new AgeOnce_Admin();
 		new AgeOnce_API();
@@ -53,6 +57,7 @@ class AgeOnce_Plugin {
 		}
 
 		new AgeOnce_Restrictions();
+		new AgeOnce_Entrance_Gate();
 		new AgeOnce_User_Profile();
 	}
 

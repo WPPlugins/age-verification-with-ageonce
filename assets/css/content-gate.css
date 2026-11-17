@@ -1,11 +1,12 @@
 /**
  * Frontend content age gate (single post/page when restricted).
+ * Text and button colours inherit from the theme unless Appearance overrides them.
  */
 
 .ageonce-content-gate {
 	text-align: center;
 	padding: 60px 30px;
-	background: #f9fafb;
+	background: var(--ageonce-inline-bg, #f9fafb);
 	border: 1px solid #e5e7eb;
 	border-radius: 12px;
 	margin: 40px auto;
@@ -18,9 +19,9 @@
 	justify-content: center;
 	width: 72px;
 	height: 72px;
-	border: 4px solid #d63638;
+	border: 4px solid var(--ageonce-inline-accent, #d63638);
 	border-radius: 50%;
-	color: #d63638;
+	color: var(--ageonce-inline-accent, #d63638);
 	font-size: 22px;
 	font-weight: 800;
 	margin-bottom: 24px;
@@ -37,5 +38,16 @@
 .ageonce-content-gate-lead {
 	margin-bottom: 28px;
 	font-size: 16px;
-	color: #666;
+}
+
+.ageonce-content-gate .ageonce-secured-with {
+	margin: 20px 0 0;
+}
+
+.ageonce-content-gate .ageonce-secured-with__logo {
+	display: block !important;
+	height: 9px !important;
+	width: auto !important;
+	max-width: 42px !important;
+	max-height: 9px !important;
 }

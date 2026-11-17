@@ -1,10 +1,119 @@
 /* AgeOnce Admin Styles */
 
 .ageonce-dashboard {
-    max-width: 900px;
+    max-width: 1100px;
     margin: 40px auto;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     color: #212b36;
+}
+
+.ageonce-settings-layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+    margin-bottom: 0;
+}
+
+.ageonce-settings-nav {
+    position: sticky;
+    top: 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 0 2px 0 rgba(145, 158, 171, 0.2), 0 12px 24px -4px rgba(145, 158, 171, 0.12);
+}
+
+.ageonce-settings-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin: 0;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #637381;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ageonce-settings-nav-item .dashicons {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    color: inherit;
+}
+
+.ageonce-settings-nav-item:hover {
+    background: rgba(145, 158, 171, 0.08);
+    color: #212b36;
+}
+
+.ageonce-settings-nav-item.is-active {
+    background: rgba(33, 209, 167, 0.12);
+    color: #0b6b56;
+    box-shadow: inset 3px 0 0 #21d1a7;
+}
+
+.ageonce-settings-panels {
+    min-width: 0;
+}
+
+.ageonce-panel {
+    display: none;
+}
+
+.ageonce-panel.is-active {
+    display: block;
+}
+
+.ageonce-panel-head {
+    margin: 0 0 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eef1f4;
+}
+
+.ageonce-panel-title {
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 700;
+    color: #161c24;
+}
+
+.ageonce-panel-desc {
+    margin: 0;
+    font-size: 14px;
+    color: #919eab;
+}
+
+@media (max-width: 960px) {
+    .ageonce-settings-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .ageonce-settings-nav {
+        position: static;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .ageonce-settings-nav-item {
+        width: auto;
+        flex: 1 1 auto;
+    }
+
+    .ageonce-settings-nav-item.is-active {
+        box-shadow: none;
+    }
 }
 
 .ageonce-header {
@@ -450,6 +559,7 @@ input:checked + .ageonce-slider:before {
     border-radius: 12px;
     background: rgba(255, 255, 255, 0.06);
     backdrop-filter: blur(8px);
+    cursor: pointer;
 }
 
 .ageonce-setup-step.is-done {
@@ -884,6 +994,10 @@ input:checked + .ageonce-slider:before {
     width: 100%;
 }
 
+.ageonce-settings-panels > .ageonce-actions {
+    margin-top: 8px;
+}
+
 .ageonce-actions {
     margin-top: 24px;
     text-align: right;
@@ -900,8 +1014,114 @@ input:checked + .ageonce-slider:before {
     box-shadow: 0 0 2px 0 rgba(145, 158, 171, 0.2), 0 16px 32px -4px rgba(145, 158, 171, 0.20);
 }
 
+.ageonce-subtitle {
+    margin: 24px 0 8px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.ageonce-logo-preview-wrap {
+    margin: 8px 0 12px;
+}
+
+.ageonce-logo-preview {
+    display: block;
+    max-width: 180px;
+    max-height: 80px;
+    border: 1px solid #dcdcde;
+    border-radius: 6px;
+    padding: 8px;
+    background: #fff;
+}
+
+.ageonce-logo-preview--empty {
+    display: none;
+}
+
+.ageonce-bg-preview {
+    max-width: 280px;
+    max-height: 120px;
+    object-fit: cover;
+}
+
+.ageonce-entrance-backdrop {
+    margin-bottom: 8px;
+    padding: 16px;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    background: #fafbfc;
+    align-items: start;
+}
+
+.ageonce-entrance-backdrop .ageonce-appearance-colors {
+    display: block;
+    margin-bottom: 0;
+}
+
+.ageonce-entrance-backdrop .ageonce-appearance-colors > .ageonce-form-group {
+    margin-bottom: 0;
+}
+
+.ageonce-input--code {
+    font-family: Consolas, Monaco, monospace;
+    font-size: 12px;
+}
+
+.ageonce-notice--soft {
+    margin-top: 16px;
+    padding: 12px 14px;
+    background: #f6f7f7;
+    border-radius: 8px;
+}
+
+.ageonce-notice--soft p {
+    margin: 6px 0 0;
+}
+
+.ageonce-appearance-reset-row {
+    margin-top: 20px;
+    margin-bottom: 0;
+}
+
+.ageonce-entrance-link-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.ageonce-entrance-link-row .ageonce-input,
+.ageonce-entrance-link-row .select2-container {
+    margin: 0;
+    min-width: 0;
+}
+
+.ageonce-entrance-link-remove {
+    flex: 0 0 auto;
+    line-height: 1;
+    font-size: 18px;
+    cursor: pointer;
+}
+
 @media (max-width: 782px) {
     .ageonce-grid-2 {
         grid-template-columns: 1fr;
+    }
+
+    .ageonce-entrance-link-row {
+        grid-template-columns: 1fr auto;
+    }
+
+    .ageonce-entrance-link-label,
+    .ageonce-entrance-link-target,
+    .ageonce-entrance-link-row .select2-container {
+        grid-column: 1;
+    }
+
+    .ageonce-entrance-link-remove {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: stretch;
     }
 }

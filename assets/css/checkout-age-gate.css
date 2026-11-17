@@ -23,13 +23,13 @@ body.ageonce-checkout-requires-verification .wc-block-components-express-payment
 }
 
 .ageonce-gate-container {
-	background: #fdfdfd;
+	background: var(--ageonce-inline-bg, #fdfdfd);
 	border: 1px solid #dcdcdc;
 	padding: 20px;
 	border-radius: 4px;
 	margin-bottom: 20px;
 	text-align: center;
-	border-top: 3px solid #333;
+	border-top: 3px solid var(--ageonce-inline-accent, #d63638);
 }
 
 /* Verified message (checkout, age-restricted cart) */
@@ -59,11 +59,55 @@ body.ageonce-checkout-requires-verification .wc-block-components-express-payment
 .ageonce-verify-btn.ageonce-verify-btn--full {
 	width: 100%;
 	display: block;
-	margin-bottom: 10px;
+	margin: 0 0 8px;
 	text-align: center;
 }
 
-.ageonce-gate-footnote {
-	font-size: 12px;
+.ageonce-gate-footnote,
+.ageonce-secured-with {
+	margin: 8px 0 0;
+	padding: 0;
+	font-size: 11px;
+	line-height: 1.4;
 	color: #888;
+	text-align: center;
+}
+
+.ageonce-secured-with__link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.ageonce-secured-with__link:hover {
+	color: #555;
+}
+
+.ageonce-secured-with__brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	font-weight: 600;
+}
+
+/* Themes often set img { max-width:100%; height:auto } — keep the mark tiny. */
+.ageonce-secured-with__logo {
+	display: block !important;
+	height: 9px !important;
+	width: auto !important;
+	max-width: 42px !important;
+	max-height: 9px !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: 0 !important;
+	border-radius: 0 !important;
+	box-shadow: none !important;
+	opacity: 0.9;
+}
+
+.ageonce-secured-with__link:hover .ageonce-secured-with__logo {
+	opacity: 1;
 }

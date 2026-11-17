@@ -181,52 +181,19 @@ class AgeOnce_Checkout {
 
 		$is_verified = AgeOnce_API::is_verified( true, $required_age, AgeOnce_API::SURFACE_CHECKOUT );
 
-		ob_start();
-
 		if ( $is_verified ) {
-			?>
-			<div class="woocommerce-message ageonce-checkout-verified">
-				<span class="dashicons dashicons-yes ageonce-checkout-verified-icon" aria-hidden="true"></span>
-				<span class="ageonce-checkout-verified-text">
-					<?php esc_html_e( 'Age Verified. You can proceed.', 'age-verification-with-ageonce' ); ?>
-				</span>
-			</div>
-			<?php
-			return (string) ob_get_clean();
+			return AgeOnce_Templates::get( 'checkout-verified' );
 		}
 
-		$oauth_url = AgeOnce_API::get_verify_age_url( wc_get_checkout_url(), 'checkout', $required_age );
-		?>
-
-		<div class="ageonce-gate-container">
-			<h4 class="ageonce-gate-title"><?php esc_html_e( 'Age Verification Required', 'age-verification-with-ageonce' ); ?></h4>
-
-			<p class="ageonce-gate-lead">
-				<?php
-				printf(
-					/* translators: %d: minimum age required */
-					esc_html__( 'Your cart contains items rated %d+. Please verify your age to enable checkout.', 'age-verification-with-ageonce' ),
-					absint( $required_age )
-				);
-				?>
-			</p>
-
-			<a href="<?php echo esc_url( $oauth_url ); ?>" class="button alt ageonce-verify-btn ageonce-verify-btn--full">
-				<?php
-				printf(
-					/* translators: %d: minimum age required */
-					esc_html__( 'Verify Age (%d+)', 'age-verification-with-ageonce' ),
-					absint( $required_age )
-				);
-				?>
-			</a>
-
-			<div class="ageonce-gate-footnote">
-				<?php esc_html_e( 'Secure one-time check', 'age-verification-with-ageonce' ); ?>
-			</div>
-		</div>
-		<?php
-		return (string) ob_get_clean();
+		return AgeOnce_Templates::get(
+			'checkout-gate',
+			array(
+				'required_age' => absint( $required_age ),
+				'oauth_url'    => AgeOnce_API::get_verify_age_url( wc_get_checkout_url(), 'checkout', $required_age ),
+				'heading'      => AgeOnce_Appearance::get_inline_heading(),
+				'message'      => AgeOnce_Appearance::get_inline_message(),
+			)
+		);
 	}
 
 	/**

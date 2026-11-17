@@ -178,9 +178,7 @@ class AgeOnce_Registration {
 				);
 				?>
 			</a>
-			<div class="ageonce-gate-footnote">
-				<?php esc_html_e( 'Secure one-time check', 'age-verification-with-ageonce' ); ?>
-			</div>
+			<?php AgeOnce_Templates::render( 'secured-with' ); ?>
 		</div>
 		<?php
 	}
