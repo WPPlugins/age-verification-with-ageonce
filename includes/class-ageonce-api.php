@@ -95,10 +95,28 @@ class AgeOnce_API {
 				'action' => self::START_ACTION,
 				'ctx'    => $context,
 				'age'    => $age,
-				'ret'    => $return_url,
+				'ret'    => self::strip_flash_params( $return_url ),
 			),
 			admin_url( 'admin-post.php' )
 		);
+	}
+
+	/** One-time query args the plugin adds to the return URL. They must never be carried into a new OAuth return URL. */
+	const FLASH_QUERY_ARGS = array( 'ageonce_err', 'ageonce_ok' );
+
+	/**
+	 * Remove one-time flash args (ageonce_err, ageonce_ok) from a URL. Without this a failed
+	 * attempt leaves ?ageonce_err=... in the return URL of the next attempt and the error sticks.
+	 *
+	 * @param string $url URL that may carry flash args.
+	 * @return string
+	 */
+	public static function strip_flash_params( $url ) {
+		$url = (string) $url;
+		if ( $url === '' ) {
+			return $url;
+		}
+		return remove_query_arg( self::FLASH_QUERY_ARGS, $url );
 	}
 
 	/**
@@ -1110,7 +1128,7 @@ class AgeOnce_API {
 		}
 
 		$ret_raw = isset( $_GET['ret'] ) ? esc_url_raw( wp_unslash( $_GET['ret'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Validated with wp_validate_redirect.
-		$return_url = wp_validate_redirect( $ret_raw, $default_ret );
+		$return_url = self::strip_flash_params( wp_validate_redirect( $ret_raw, $default_ret ) );
 
 		$client_id = get_option( 'ageonce_client_id' );
 		if ( ! is_string( $client_id ) || $client_id === '' ) {
@@ -1172,12 +1190,111 @@ class AgeOnce_API {
 		}
 
 		if ( ! empty( $state_data['ret'] ) ) {
-			$redirect_to = wp_validate_redirect( esc_url_raw( (string) $state_data['ret'] ), $default_redirect );
+			$redirect_to = self::strip_flash_params( wp_validate_redirect( esc_url_raw( (string) $state_data['ret'] ), $default_redirect ) );
 			$this->log( 'Redirect URL: ' . $redirect_to );
 		}
 
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		// The same callback URL can be requested twice (browser retry, double tap, link prefetch).
+		// The first request spends the code. A repeat would get an error and leave the visitor on a
+		// failure page, so a repeat inside the window reuses the first result.
+		$marker = self::get_callback_marker( $code );
+		if ( null !== $marker ) {
+			$this->log( 'Callback repeat: reusing the earlier verification' );
+			$this->restore_verification_from_marker( $marker );
+			$this->finish_successful_callback( $redirect_to );
+		}
+
 		$this->verify_with_server( $code, $redirect_to, $state_for_token, $state_data );
+	}
+
+	/** How long (seconds) a finished callback is remembered so a repeat of the same URL is harmless. */
+	const CALLBACK_MARKER_TTL = 120;
+
+	/**
+	 * @param string $code OAuth authorization code from the callback URL.
+	 * @return string Transient key.
+	 */
+	private static function callback_marker_key( $code ) {
+		return 'ageonce_cb_' . substr( hash( 'sha256', (string) $code ), 0, 40 );
+	}
+
+	/**
+	 * Remember a successful callback for a short time.
+	 *
+	 * @param string $code       Authorization code from the callback URL.
+	 * @param array  $token_data Token response (only transaction_id is kept).
+	 * @param array  $state_data Decoded OAuth state (age and ctx are kept).
+	 */
+	private static function set_callback_marker( $code, array $token_data, array $state_data ) {
+		set_transient(
+			self::callback_marker_key( $code ),
+			array(
+				'ts'  => time(),
+				'tx'  => isset( $token_data['transaction_id'] ) ? sanitize_text_field( (string) $token_data['transaction_id'] ) : '',
+				'age' => isset( $state_data['age'] ) ? absint( $state_data['age'] ) : 18,
+				'ctx' => isset( $state_data['ctx'] ) ? sanitize_key( (string) $state_data['ctx'] ) : 'content',
+			),
+			self::CALLBACK_MARKER_TTL
+		);
+	}
+
+	/**
+	 * @param string $code Authorization code from the callback URL.
+	 * @return array|null Marker of the earlier successful callback, or null.
+	 */
+	private static function get_callback_marker( $code ) {
+		if ( (string) $code === '' ) {
+			return null;
+		}
+		$marker = get_transient( self::callback_marker_key( $code ) );
+		return ( is_array( $marker ) && ! empty( $marker['ts'] ) ) ? $marker : null;
+	}
+
+	/**
+	 * Give a repeated callback the same pass the first one created (cookie, WooCommerce session,
+	 * account). Does not fire ageonce_verification_completed again.
+	 *
+	 * @param array $marker Marker from get_callback_marker().
+	 */
+	private function restore_verification_from_marker( array $marker ) {
+		$verified_at = absint( $marker['ts'] );
+		$min_age     = isset( $marker['age'] ) ? absint( $marker['age'] ) : 18;
+		if ( $min_age < 1 || $min_age > 120 ) {
+			$min_age = 18;
+		}
+		$tx_id = isset( $marker['tx'] ) ? (string) $marker['tx'] : '';
+
+		if ( function_exists( 'WC' ) && WC()->session ) {
+			self::ensure_wc_customer_session();
+			$stored_age = absint( WC()->session->get( 'ageonce_min_age' ) );
+			WC()->session->set( 'ageonce_verified', true );
+			WC()->session->set( 'ageonce_min_age', max( $stored_age, $min_age ) );
+			if ( $tx_id !== '' ) {
+				WC()->session->set( 'ageonce_transaction_id', $tx_id );
+			}
+			WC()->session->set( 'ageonce_timestamp', self::format_local_datetime( $verified_at ) );
+		}
+
+		self::set_verification_cookie( $verified_at );
+
+		$user_id = get_current_user_id();
+		if ( $user_id > 0 ) {
+			self::record_user_verification( $user_id, $min_age, $tx_id, $verified_at );
+		}
+	}
+
+	/**
+	 * Redirect after a successful callback. ageonce_ok lets the entrance gate tell "verified but the
+	 * browser dropped the cookie" apart from "never verified".
+	 *
+	 * @param string $final_destination Where the visitor goes next.
+	 */
+	private function finish_successful_callback( $final_destination ) {
+		$this->add_notice( __( 'Age verified successfully!', 'age-verification-with-ageonce' ), 'success' );
+		wp_safe_redirect( add_query_arg( 'ageonce_ok', '1', self::strip_flash_params( $final_destination ) ) );
+		exit;
 	}
 
 	/**
@@ -1201,7 +1318,7 @@ class AgeOnce_API {
 	 * @param string $code Raw slug from internal callers only.
 	 */
 	private function is_front_error_code_allowed( $code ) {
-		return in_array( $code, array( 'denied', 'csrf', 'connect', 'session', 'config', 'api', 'unknown' ), true );
+		return in_array( $code, array( 'denied', 'csrf', 'connect', 'session', 'config', 'api', 'unknown', 'cookie' ), true );
 	}
 
 	/**
@@ -1231,6 +1348,11 @@ class AgeOnce_API {
 			return;
 		}
 
+		// Success flash: drop ?ageonce_ok=1 from the address bar so it is not bookmarked or shared.
+		if ( isset( $_GET['ageonce_ok'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flash param.
+			$this->enqueue_front_error_cleanup_script();
+		}
+
 		if ( ! isset( $_GET['ageonce_err'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only ?ageonce_err from OAuth redirect; not an admin form.
 			return;
 		}
@@ -1250,6 +1372,7 @@ class AgeOnce_API {
 			'config'  => __( 'Plugin configuration error (Client ID/Secret). Contact admin.', 'age-verification-with-ageonce' ),
 			'api'     => __( 'Verification failed.', 'age-verification-with-ageonce' ),
 			'unknown' => __( 'Unexpected error. Please try again.', 'age-verification-with-ageonce' ),
+			'cookie'  => __( 'Verification succeeded, but your browser did not keep it. Allow cookies for this site (and turn off private or Fire mode), then verify again.', 'age-verification-with-ageonce' ),
 		);
 
 		$text = isset( $messages[ $code ] ) ? $messages[ $code ] : $messages['unknown'];
@@ -1311,7 +1434,7 @@ class AgeOnce_API {
 	 * @return string
 	 */
 	private function get_front_error_cleanup_inline_js() {
-		return "(function(){try{var u=new URL(window.location.href);if(u.searchParams.has('ageonce_err')){u.searchParams.delete('ageonce_err');window.history.replaceState({},'',u.pathname+u.search+u.hash);}}catch(e){}})();";
+		return "(function(){try{var u=new URL(window.location.href);var c=false;['ageonce_err','ageonce_ok'].forEach(function(k){if(u.searchParams.has(k)){u.searchParams.delete(k);c=true;}});if(c){window.history.replaceState({},'',u.pathname+u.search+u.hash);}}catch(e){}})();";
 	}
 
 	/**
@@ -1360,6 +1483,20 @@ class AgeOnce_API {
 			$error_code = isset( $data['error'] ) ? $data['error'] : 'unknown_error';
 			$this->log( "API Error ($response_code): $error_code" );
 
+			// A parallel request for the same URL may have just spent this code. Give it a moment
+			// to finish, then reuse its result instead of showing a failure after a real success.
+			if ( in_array( $error_code, array( 'code_already_used', 'invalid_grant' ), true ) ) {
+				for ( $i = 0; $i < 6; $i++ ) {
+					$marker = self::get_callback_marker( isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- OAuth callback; read-only.
+					if ( null !== $marker ) {
+						$this->log( 'Code already spent by a parallel request: reusing its result' );
+						$this->restore_verification_from_marker( $marker );
+						$this->finish_successful_callback( $final_destination );
+					}
+					usleep( 300000 );
+				}
+			}
+
 			switch ( $error_code ) {
 				case 'invalid_state':
 					$this->add_notice( __( 'Session expired. Please click "Verify Age" again on this page (do not use Back).', 'age-verification-with-ageonce' ), 'error', 'session' );
@@ -1393,10 +1530,13 @@ class AgeOnce_API {
 				}
 			}
 			$this->complete_verification( is_array( $data ) ? $data : array(), is_array( $state_data ) ? $state_data : array() );
-			$this->add_notice( __( 'Age verified successfully!', 'age-verification-with-ageonce' ), 'success' );
-
-			wp_safe_redirect( $final_destination );
-			exit;
+			// Remember the result so a repeat of this callback URL reuses it instead of failing.
+			self::set_callback_marker(
+				$code,
+				is_array( $data ) ? $data : array(),
+				is_array( $state_data ) ? $state_data : array()
+			);
+			$this->finish_successful_callback( $final_destination );
 		}
 
 		$this->log( 'Unknown response format' );

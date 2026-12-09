@@ -3,7 +3,7 @@
  * Plugin Name: AgeOnce Verification
  * Plugin URI: https://www.ageonce.com/
  * Description: Age verification for WooCommerce checkout, customer signup, restricted content, and optional site entrance gate, powered by AgeOnce.
- * Version: 1.0.16
+ * Version: 1.0.17
  * Author: AgeOnce Team
  * Author URI: https://www.ageonce.com
  * License: GPL v2 or later
@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
 define( 'AGEONCE_AUTH_URL', 'https://app.ageonce.com' );
 define( 'AGEONCE_API_URL', 'https://api.ageonce.com/api' );
 define( 'AGEONCE_CALLBACK_PARAM', 'ageonce_callback' );
-define( 'AGEONCE_VERIFICATION_VERSION', '1.0.16' );
+define( 'AGEONCE_VERIFICATION_VERSION', '1.0.17' );
 define( 'AGEONCE_VERIFICATION_PLUGIN_FILE', __FILE__ );
 
 class AgeOnce_Plugin {

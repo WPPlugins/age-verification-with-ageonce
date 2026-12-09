@@ -215,7 +215,8 @@ class AgeOnce_Entrance_Gate {
 	 */
 	private function get_current_url() {
 		$request = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( (string) $_SERVER['REQUEST_URI'] ) : '/'; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Passed through esc_url_raw below.
-		$url     = esc_url_raw( home_url( $request ) );
+		// Never carry one-time flash args (ageonce_err / ageonce_ok) into the next OAuth return URL.
+		$url = AgeOnce_API::strip_flash_params( esc_url_raw( home_url( $request ) ) );
 		return $url !== '' ? $url : home_url( '/' );
 	}
 
@@ -259,10 +260,14 @@ class AgeOnce_Entrance_Gate {
 	 */
 	private function get_front_error_code() {
 		if ( empty( $_GET['ageonce_err'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only public flash param.
+			// The check succeeded (ageonce_ok) but the gate still shows: the browser dropped the pass cookie.
+			if ( ! empty( $_GET['ageonce_ok'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only public flash param.
+				return 'cookie';
+			}
 			return '';
 		}
 		$code    = sanitize_key( wp_unslash( $_GET['ageonce_err'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only public flash param.
-		$allowed = array( 'denied', 'csrf', 'connect', 'session', 'config', 'api', 'unknown' );
+		$allowed = array( 'denied', 'csrf', 'connect', 'session', 'config', 'api', 'unknown', 'cookie' );
 		return in_array( $code, $allowed, true ) ? $code : '';
 	}
 }

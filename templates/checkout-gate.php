@@ -32,7 +32,7 @@ if ( $message === '' ) {
 
 	<p class="ageonce-gate-lead"><?php echo esc_html( $message ); ?></p>
 
-	<a href="<?php echo esc_url( $oauth_url ); ?>" class="button alt ageonce-verify-btn ageonce-verify-btn--full">
+	<a href="<?php echo esc_url( $oauth_url ); ?>" class="button alt ageonce-verify-btn ageonce-verify-btn--full" rel="nofollow">
 		<?php
 		printf(
 			/* translators: %d: minimum age required */

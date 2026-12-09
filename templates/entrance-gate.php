@@ -48,6 +48,7 @@ $ageonce_error_messages = array(
 	'config'  => __( 'Verification is not configured correctly. Please contact the site owner.', 'age-verification-with-ageonce' ),
 	'api'     => __( 'Verification failed. Please try again.', 'age-verification-with-ageonce' ),
 	'unknown' => __( 'Something went wrong. Please try again.', 'age-verification-with-ageonce' ),
+	'cookie'  => __( 'Verification succeeded, but your browser did not keep it. Allow cookies for this site (and turn off private or Fire mode), then verify again.', 'age-verification-with-ageonce' ),
 );
 $ageonce_error_text = ( $ageonce_error_code !== '' && isset( $ageonce_error_messages[ $ageonce_error_code ] ) )
 	? $ageonce_error_messages[ $ageonce_error_code ]

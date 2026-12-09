@@ -3,8 +3,8 @@
 Contributors: ageonce
 Tags: age verification, woocommerce, age gate, vape, alcohol
 Requires at least: 5.0
-Tested up to: 6.9
-Stable tag: 1.0.16
+Tested up to: 7.2
+Stable tag: 1.0.17
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -205,6 +205,11 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 
 == Changelog ==
 
+= 1.0.17 =
+* Fix: A repeated request of the same verification return link (browser retry, double tap) no longer ends in a "Verification failed" page after a successful check. The repeat reuses the first result.
+* Fix: A one-time error flag (ageonce_err) is no longer carried into the next verification attempt, so a failed attempt cannot leave the error stuck on the page.
+* New: When a check succeeds but the browser does not keep the pass cookie (private mode, "Fire" buttons, blocked cookies), the entrance screen now says so instead of silently asking again.
+
 = 1.0.16 =
 * New: Site entrance gate. Require age verification before any visitor can browse the site. Unverified visitors see a plain entrance screen instead of your pages, menus, or previews — built for adult and other strictly age-restricted sites.
 * New: Allowed pages, entrance-screen links, optional editor preview, and optional search-engine bot bypass (SEO). The gate stays off automatically when API credentials are missing.
@@ -276,6 +281,9 @@ No. AgeOnce helps enforce age verification rules on your WordPress or WooCommerc
 * Product-level age verification
 
 == Upgrade Notice ==
+
+= 1.0.17 =
+Fixes visitors being asked to verify again after a successful check when the return link is requested twice, and explains when a browser drops the verification cookie.
 
 = 1.0.16 =
 Adds a site entrance gate (whole-site protection with allowed pages), gate appearance branding, and clearer page-cache guidance for CDNs such as Cloudflare.

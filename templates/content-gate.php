@@ -40,7 +40,7 @@ if ( $message === '' ) {
 		<?php echo esc_html( $message ); ?>
 	</p>
 
-	<a href="<?php echo esc_url( $verification_url ); ?>" class="button button-primary ageonce-gate-btn">
+	<a href="<?php echo esc_url( $verification_url ); ?>" class="button button-primary ageonce-gate-btn" rel="nofollow">
 		<?php esc_html_e( 'Verify Age', 'age-verification-with-ageonce' ); ?>
 	</a>
 
