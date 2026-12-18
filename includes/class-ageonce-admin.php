@@ -172,7 +172,7 @@ class AgeOnce_Admin {
 				'default'           => '18',
 				'sanitize_callback' => function ( $value ) {
 					$age = (string) absint( $value );
-					return in_array( $age, array( '16', '18', '21' ), true ) ? $age : '18';
+					return in_array( $age, array( '16', '18', '19', '20', '21' ), true ) ? $age : '18';
 				},
 			)
 		);
@@ -373,7 +373,7 @@ class AgeOnce_Admin {
 	 * Sanitize the entrance age against the allowed thresholds.
 	 *
 	 * @param mixed $value Raw value.
-	 * @return string One of 16/18/21.
+	 * @return string One of 16/18/19/20/21.
 	 */
 	public function sanitize_entrance_age( $value ) {
 		$age = (string) absint( $value );
@@ -624,7 +624,7 @@ class AgeOnce_Admin {
 			return array();
 		}
 
-		$allowed_ages = array( '16', '18', '21' );
+		$allowed_ages = array( '16', '18', '19', '20', '21' );
 		$out          = array();
 
 		foreach ( $value as $pt_raw => $data ) {
@@ -982,7 +982,7 @@ class AgeOnce_Admin {
 		$rules = isset( $parsed['ageonce_rules'] ) ? $this->sanitize_rules( $parsed['ageonce_rules'] ) : array();
 		$registration_enabled = isset( $parsed['ageonce_registration_enabled'] ) && $parsed['ageonce_registration_enabled'] === 'yes' ? 'yes' : 'no';
 		$registration_age_raw = isset( $parsed['ageonce_registration_age'] ) ? (string) absint( $parsed['ageonce_registration_age'] ) : '18';
-		$registration_age = in_array( $registration_age_raw, array( '16', '18', '21' ), true ) ? $registration_age_raw : '18';
+		$registration_age = in_array( $registration_age_raw, array( '16', '18', '19', '20', '21' ), true ) ? $registration_age_raw : '18';
 
 		update_option( 'ageonce_enabled', $enabled, false );
 		update_option( 'ageonce_client_id', $client_id, false );
@@ -1117,7 +1117,7 @@ class AgeOnce_Admin {
 		$saved_rules   = (array) get_option( 'ageonce_rules', array() );
 		$registration_enabled = get_option( 'ageonce_registration_enabled', 'no' );
 		$registration_age     = (string) absint( get_option( 'ageonce_registration_age', '18' ) );
-		if ( ! in_array( $registration_age, array( '16', '18', '21' ), true ) ) {
+		if ( ! in_array( $registration_age, array( '16', '18', '19', '20', '21' ), true ) ) {
 			$registration_age = '18';
 		}
 		$missing_credentials = ( trim( (string) $client_id ) === '' || trim( (string) $client_secret ) === '' );
@@ -1179,7 +1179,7 @@ class AgeOnce_Admin {
 		ksort( $all_post_types );
 		$final_post_types = $ordered_types + $all_post_types;
 
-		$age_groups = array( '16', '18', '21' );
+		$age_groups = array( '16', '18', '19', '20', '21' );
 		?>
 		<div class="wrap">
 			<div class="ageonce-dashboard">
@@ -1376,6 +1376,8 @@ class AgeOnce_Admin {
 								<select name="ageonce_registration_age" id="ageonce_registration_age" class="ageonce-input">
 									<option value="16" <?php selected( $registration_age, '16' ); ?>><?php esc_html_e( '16+', 'age-verification-with-ageonce' ); ?></option>
 									<option value="18" <?php selected( $registration_age, '18' ); ?>><?php esc_html_e( '18+', 'age-verification-with-ageonce' ); ?></option>
+									<option value="19" <?php selected( $registration_age, '19' ); ?>><?php esc_html_e( '19+', 'age-verification-with-ageonce' ); ?></option>
+									<option value="20" <?php selected( $registration_age, '20' ); ?>><?php esc_html_e( '20+', 'age-verification-with-ageonce' ); ?></option>
 									<option value="21" <?php selected( $registration_age, '21' ); ?>><?php esc_html_e( '21+', 'age-verification-with-ageonce' ); ?></option>
 								</select>
 								<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'Applies only when customer signup verification is enabled above.', 'age-verification-with-ageonce' ); ?></p>
@@ -1445,6 +1447,8 @@ class AgeOnce_Admin {
 								<select name="<?php echo esc_attr( AgeOnce_Entrance_Gate::OPTION_AGE ); ?>" id="<?php echo esc_attr( AgeOnce_Entrance_Gate::OPTION_AGE ); ?>" class="ageonce-input">
 									<option value="16" <?php selected( (string) $entrance_age, '16' ); ?>><?php esc_html_e( '16+', 'age-verification-with-ageonce' ); ?></option>
 									<option value="18" <?php selected( (string) $entrance_age, '18' ); ?>><?php esc_html_e( '18+', 'age-verification-with-ageonce' ); ?></option>
+									<option value="19" <?php selected( (string) $entrance_age, '19' ); ?>><?php esc_html_e( '19+', 'age-verification-with-ageonce' ); ?></option>
+									<option value="20" <?php selected( (string) $entrance_age, '20' ); ?>><?php esc_html_e( '20+', 'age-verification-with-ageonce' ); ?></option>
 									<option value="21" <?php selected( (string) $entrance_age, '21' ); ?>><?php esc_html_e( '21+', 'age-verification-with-ageonce' ); ?></option>
 								</select>
 								<p class="ageonce-desc ageonce-desc--tight-top"><?php esc_html_e( 'For adult content the legal access age is usually 18+.', 'age-verification-with-ageonce' ); ?></p>

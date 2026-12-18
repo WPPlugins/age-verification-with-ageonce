@@ -45,7 +45,7 @@ class AgeOnce_Entrance_Gate {
 	const OPTION_MESSAGE = 'ageonce_entrance_message';
 
 	/** Allowed age thresholds. */
-	const ALLOWED_AGES = array( '16', '18', '21' );
+	const ALLOWED_AGES = array( '16', '18', '19', '20', '21' );
 
 	/** Maximum number of gate links a merchant can configure. */
 	const MAX_LINKS = 12;

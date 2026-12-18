@@ -7,7 +7,7 @@ defined( 'ABSPATH' ) || exit;
 class AgeOnce_Registration {
 
 	/** Allowed minimum ages for registration. */
-	const ALLOWED_AGES = array( '16', '18', '21' );
+	const ALLOWED_AGES = array( '16', '18', '19', '20', '21' );
 
 	public function __construct() {
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_assets' ), 20 );
@@ -30,7 +30,7 @@ class AgeOnce_Registration {
 	}
 
 	/**
-	 * Configured minimum age for registration (16, 18, or 21).
+	 * Configured minimum age for registration (16, 18, 19, 20, or 21).
 	 *
 	 * @return int
 	 */

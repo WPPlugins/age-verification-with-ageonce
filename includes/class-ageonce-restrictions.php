@@ -53,7 +53,7 @@ class AgeOnce_Restrictions {
 			}
 		}
 
-		$ages_to_check = array( 21, 18, 16 );
+		$ages_to_check = array( 21, 20, 19, 18, 16 );
 
 		foreach ( $ages_to_check as $age ) {
 			if ( ! isset( $pt_rules['enabled_ages'] ) || ! in_array( (string) $age, (array) $pt_rules['enabled_ages'] ) ) {

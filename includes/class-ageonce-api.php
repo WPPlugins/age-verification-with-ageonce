@@ -1318,7 +1318,7 @@ class AgeOnce_API {
 	 * @param string $code Raw slug from internal callers only.
 	 */
 	private function is_front_error_code_allowed( $code ) {
-		return in_array( $code, array( 'denied', 'csrf', 'connect', 'session', 'config', 'api', 'unknown', 'cookie' ), true );
+		return in_array( $code, array( 'denied', 'csrf', 'connect', 'session', 'config', 'api', 'unknown', 'cookie', 'age' ), true );
 	}
 
 	/**
@@ -1373,6 +1373,7 @@ class AgeOnce_API {
 			'api'     => __( 'Verification failed.', 'age-verification-with-ageonce' ),
 			'unknown' => __( 'Unexpected error. Please try again.', 'age-verification-with-ageonce' ),
 			'cookie'  => __( 'Verification succeeded, but your browser did not keep it. Allow cookies for this site (and turn off private or Fire mode), then verify again.', 'age-verification-with-ageonce' ),
+			'age'     => __( 'Your verified age does not meet the requirement for this page.', 'age-verification-with-ageonce' ),
 		);
 
 		$text = isset( $messages[ $code ] ) ? $messages[ $code ] : $messages['unknown'];
@@ -1442,6 +1443,40 @@ class AgeOnce_API {
 	 */
 	private function get_front_error_banner_inline_css() {
 		return '.ageonce-oauth-error{margin:1em;padding:12px 16px;border:1px solid #c3c4c7;background:#fcf0f1;color:#1d2327;font-size:14px;line-height:1.5;}';
+	}
+
+	/**
+	 * Highest age AgeOnce proved for this user. Prefers the age_over field on the token
+	 * response; falls back to the age_over claim inside the access_token JWT payload.
+	 *
+	 * @param array $token_response Decoded JSON from /oauth/token.
+	 * @return int|null Proven age, or null when AgeOnce did not return one.
+	 */
+	private function get_proven_age_from_token( array $token_response ) {
+		if ( isset( $token_response['age_over'] ) && is_numeric( $token_response['age_over'] ) ) {
+			return absint( $token_response['age_over'] );
+		}
+
+		if ( empty( $token_response['access_token'] ) || ! is_string( $token_response['access_token'] ) ) {
+			return null;
+		}
+
+		$parts = explode( '.', $token_response['access_token'] );
+		if ( count( $parts ) !== 3 ) {
+			return null;
+		}
+
+		$payload_json = base64_decode( strtr( $parts[1], '-_', '+/' ), true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- JWT payload decode.
+		if ( false === $payload_json ) {
+			return null;
+		}
+
+		$payload = json_decode( $payload_json, true );
+		if ( ! is_array( $payload ) || ! isset( $payload['age_over'] ) || ! is_numeric( $payload['age_over'] ) ) {
+			return null;
+		}
+
+		return absint( $payload['age_over'] );
 	}
 
 	private function verify_with_server( $code, $final_destination, $state, $state_data = array() ) {
@@ -1529,6 +1564,19 @@ class AgeOnce_API {
 					delete_transient( 'ageonce_st_' . (string) $state_data['sid'] );
 				}
 			}
+			// The age in OAuth state comes from the URL and can be edited by anyone. Only accept
+			// the verification when AgeOnce proved at least that age (age_over from the token response/JWT).
+			$required_age = isset( $state_data['age'] ) ? absint( $state_data['age'] ) : 18;
+			if ( $required_age < 1 || $required_age > 120 ) {
+				$required_age = 18;
+			}
+			$proven_age = $this->get_proven_age_from_token( $data );
+			if ( null === $proven_age || $proven_age < $required_age ) {
+				$this->log( sprintf( 'Age not proven: required=%d proven=%s', $required_age, null === $proven_age ? 'none' : (string) $proven_age ) );
+				$this->add_notice( __( 'Your verified age does not meet the requirement for this page.', 'age-verification-with-ageonce' ), 'error', 'age' );
+				$this->redirect_after_notice( $final_destination );
+			}
+
 			$this->complete_verification( is_array( $data ) ? $data : array(), is_array( $state_data ) ? $state_data : array() );
 			// Remember the result so a repeat of this callback URL reuses it instead of failing.
 			self::set_callback_marker(
